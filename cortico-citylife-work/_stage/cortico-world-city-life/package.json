@@ -1,0 +1,68 @@
+{
+  "name": "cortico-world-city-life",
+  "version": "1.1.1",
+  "type": "module",
+  "description": "给你和桌宠一个真实城市生活圈：地图编辑、每日/明日剧本、天气改排、时间表钱包、可选 ComfyUI 配图与本周回顾。",
+  "keywords": [
+    "cortico-world",
+    "cortico",
+    "coopanion",
+    "city-life",
+    "companion",
+    "ai-pet",
+    "daily-life",
+    "weather"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "城市生活",
+    "locales": {
+      "zh": {
+        "displayName": "城市生活",
+        "description": "给桌宠一个真实可交互的城市生活圈：高德风格地图编辑、今日与明日剧本卡、天气变化自动改室内、时间表/钱包/礼物管理、可按需开关的 ComfyUI 配图。"
+      },
+      "en": {
+        "displayName": "City Life",
+        "description": "A grounded daily city-life World for Coopanion: Gaode-style interactive map, daily & tomorrow life scripts, weather adaptation, schedule/wallet/gifts, and optional ComfyUI rendering."
+      }
+    },
+    "webUiClient": "dist/webui.js",
+    "webUiStyle": "dist/webui.css",
+    "describe": "describe.json"
+  },
+  "scripts": {
+    "build": "node scripts/check-encoding.mjs && node scripts/build-webui.mjs",
+    "test": "node scripts/test.mjs",
+    "check": "node scripts/check-encoding.mjs"
+  },
+  "author": {
+    "name": "老板QAQ",
+    "url": "https://github.com/YOUR_GITHUB"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_GITHUB/cortico-world-city-life.git"
+  },
+  "homepage": "https://github.com/YOUR_GITHUB/cortico-world-city-life",
+  "bugs": {
+    "url": "https://github.com/YOUR_GITHUB/cortico-world-city-life/issues"
+  },
+  "files": [
+    "src",
+    "dist",
+    "scripts",
+    "describe.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
+}

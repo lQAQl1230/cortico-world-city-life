@@ -1,0 +1,70 @@
+你是资深 TypeScript 工程师 + 中文文案作者。重写下面这个函数，解决"两段外出文案开头一模一样"的问题。
+
+## 现在的问题
+同一天两次外出时，活动文案都以天气理由开头，读起来机械：
+- 「外面下雨，想找个室内地方待一会儿。这几天没去过，想换个环境，去书店翻翻新书」
+- 「外面下雨，想找个室内地方待一会儿。这几天没去过，想换个环境，去咖啡馆坐坐，喝杯热的」
+
+## 现有函数
+```ts
+function outingActivity(
+  poi: CityPoi,
+  weather: PlanRequest['weather'],
+  favorite: boolean,
+  age: number | undefined,
+): string {
+  const actions: Partial<Record<CityPoi['category'], string>> = {
+    cafe: '坐坐，喝杯热的',
+    park: '沿小路走一圈，透透气',
+    mall: '逛两家店，看看有没有上新的东西',
+    food_street: '挑点想吃的小食',
+    bookstore: '翻翻新书，碰到喜欢的再买',
+    gym: '活动一下筋骨',
+  };
+
+  const weatherReason = weather.is_rain
+    ? '外面下雨，想找个室内地方待一会儿。'
+    : weather.temp_max_c >= 30 && poi.is_indoor
+      ? '今天有点热，进屋歇歇更舒服。'
+      : weather.temp_max_c <= 8 && poi.is_indoor
+        ? '今天偏冷，找个暖和的地方待一会儿。'
+        : weather.temp_max_c > 8 && weather.temp_max_c < 30 && !poi.is_indoor
+          ? '今天不下雨，正好出去走走。'
+          : '';
+
+  const memoryReason = favorite
+    ? age === 1
+      ? '昨天刚去过，不过是常去的地方，今天还想再去'
+      : '那儿平时就爱去，今天也想去'
+    : age === undefined
+      ? '这几天没去过，想换个环境，去'
+      : '前几天去过，今天想再去';
+
+  return `${weatherReason}${memoryReason}${poi.name}${actions[poi.category] ?? '转转，看看有没有新鲜事'}。`;
+}
+```
+
+## 要求
+1. 函数名保持 `outingActivity`，签名改为：
+```ts
+function outingActivity(
+  poi: CityPoi,
+  weather: PlanRequest['weather'],
+  favorite: boolean,
+  age: number | undefined,
+  variant: number,
+): string
+```
+   `variant` 取 0/1/2，调用方保证同一天不同外出用不同 variant。
+2. 三种 variant 必须有**不同的开头结构**：
+   - 0：天气/体感开头（"外面下雨…" / "今天不冷不热…"）
+   - 1：念头/回忆开头（"想起…" / "忽然想去…" / "上次没待够…"）
+   - 2：直接说动作与期待（"拐进…" / "去…待一会儿，顺便…"）
+3. 每个 variant 里按 `poi.category`（cafe/park/mall/food_street/bookstore/gym/其他）给对应动作，不要一句套所有品类。
+4. 一句话说完，20-45 个汉字，口语，不用 emoji，不用「作为一个」。句末有句号。
+5. 同一条文案里不要重复同一个动作词（如「逛逛…逛逛」）。
+6. 确定性：只用传入参数，不调用 Math.random / Date。
+7. is_rain 为真时，文案里不要出现户外动作词（散步/透气/出去走走）。
+
+## 输出
+只输出替换用的完整函数源码（从 `function outingActivity(` 开始到右括号），用 ```ts 包裹，不要解释、不要 import。

@@ -1,0 +1,68 @@
+/**
+ * `WorldDefinition` & self-description (`describe`) for `cortico-world-city-life`.
+ */
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describeTools, type WorldDefinition, type WorldDescribe } from 'cortico/world.ts';
+import { CITY_LIFE_DEFAULTS, CITY_LIFE_ID, type CityLifeConfigSection } from './config.ts';
+import { CITY_LIFE_TOOL_DECLS } from './tools.ts';
+import { CityLifeWorld } from './world.ts';
+
+const DESCRIBE: WorldDescribe = {
+  tools: describeTools(CITY_LIFE_TOOL_DECLS, {
+    citylife_status: {
+      zh: '查看桌宠当前所在城市、天气、此时此刻行程、下一站安排及零花钱余额。',
+      en: 'Reads the current city, weather, active life block, next plan, and wallet balance.',
+    },
+    citylife_plan: {
+      zh: '生成或刷新今日/明日的城市生活剧本，可按需勾选同时准备 ComfyUI 配图。',
+      en: 'Generates or refreshes today or tomorrow city-life plans, optionally rendering ComfyUI scene images.',
+    },
+    citylife_adjust: {
+      zh: '对话中根据约定调整今天后续未开始的行程或想去的城市地点。',
+      en: 'Adjusts an upcoming unfinished schedule block in today plan from chat.',
+    },
+    citylife_wallet: {
+      zh: '查看零花钱与礼物背包，购买地点小礼物或标记送出礼物。',
+      en: 'Inspects pocket money and gift backpack, buys gifts at POIs, or marks gifts delivered.',
+    },
+    citylife_memory: {
+      zh: '记录一条关于去过地点、同城互动或心情随笔的长期记忆。',
+      en: 'Records a concise city-life memory note about a location, relation, or mood.',
+    },
+    citylife_photo: {
+      zh: '获取当前生活场景缓存图，或在开关允许时调用本地 ComfyUI 生成一张照片发出。',
+      en: 'Returns a cached or freshly rendered ComfyUI scene photo for the active schedule block.',
+    },
+  }),
+  events: [],
+};
+
+export const CITY_LIFE: WorldDefinition<CityLifeConfigSection> = {
+  id: CITY_LIFE_ID,
+  label: '城市生活',
+  defaults: () => ({ ...CITY_LIFE_DEFAULTS }),
+  /** 激活前先确认数据目录可写、配置合理；失败时把原因直接给到操作者。 */
+  preflight: (ctx) => {
+    try {
+      mkdirSync(ctx.dataDir, { recursive: true });
+      const probe = join(ctx.dataDir, '.city-life-write-test');
+      writeFileSync(probe, 'ok');
+      rmSync(probe, { force: true });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      throw new Error(`城市生活数据目录不可写：${ctx.dataDir}（${detail}）`);
+    }
+    if (!String(ctx.cfg.cityName ?? '').trim()) throw new Error('城市名称不能为空');
+    if (ctx.cfg.enableComfy && !/^https?:\/\//i.test(String(ctx.cfg.comfyUrl ?? ''))) {
+      throw new Error('ComfyUI 地址必须以 http:// 或 https:// 开头');
+    }
+  },
+  create: (ctx) => new CityLifeWorld({
+    dataDir: ctx.dataDir,
+    timezone: ctx.timezone,
+    cfg: ctx.cfg,
+    persist: (patch) => ctx.persist(patch),
+  }),
+  describe: DESCRIBE,
+};
