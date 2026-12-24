@@ -1,0 +1,9 @@
+/** Package entry: default export is the Cortico `WorldDefinition`. */
+import { CITY_LIFE } from './definition.ts';
+
+export default CITY_LIFE;
+export { CITY_LIFE };
+export { CITY_LIFE_DEFAULTS, CITY_LIFE_ID, cityLifeConfigGroups, type CityLifeConfigSection } from './config.ts';
+export { observeOwnerFromText } from './places_home.ts';
+export { CityLifeEngine } from './engine.ts';
+export { CityLifeWorld } from './world.ts';

@@ -1,0 +1,55 @@
+{
+  "name": "cortico-world-city-life",
+  "version": "5.0.0",
+  "author": "QAQ",
+  "type": "module",
+  "description": "给伙伴安排一座真正可以生活的城市！上班领周薪、接零工、银行理财与旅行储蓄，手机读网页看 B 站、客厅 2–4 人同城放映、本机虚拟 QQ 交流。v5.0 重磅升级电脑 2.0 与生活质感：新增 4 只预设桌宠形象（含暖橙伙伴·芒）、明确夜间睡觉与白天午休状态、外卖点单与 7 天自补充市集、单机游戏商城与个人库（周折扣）、网游联机大厅（未应约显式本地 NPC 补位）、公开延迟行情模拟证券（20%/35%/当日亏损锁死护栏），全面联动情绪与记忆 1.6.0。欢迎加入 QQ 群 939220341 交流玩法、反馈建议！",
+  "keywords": [
+    "cortico-world",
+    "coopanion",
+    "city-life"
+  ],
+  "license": "MIT",
+  "files": [
+    "assets/",
+    "describe.json",
+    "dist/",
+    "README.md",
+    "CHANGELOG.md",
+    "src/",
+    "vendor/playwright-core/",
+    "scripts/",
+    "tests/"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "真实城市生活：城市日程·电脑 2.0·同城放映",
+    "locales": {
+      "zh": {
+        "displayName": "真实城市生活：城市日程·电脑 2.0·同城放映",
+        "description": "给伙伴安排一座真正可以生活的城市！上班领周薪、接零工、银行理财与旅行储蓄，手机读网页看 B 站、客厅 2–4 人同城放映、本机虚拟 QQ 交流。v5.0 重磅升级电脑 2.0 与生活质感：新增 4 只预设桌宠形象（含暖橙伙伴·芒）、明确夜间睡觉与白天午休状态、外卖点单与 7 天自补充市集、单机游戏商城与个人库（周折扣）、网游联机大厅（未应约显式本地 NPC 补位）、公开延迟行情模拟证券（20%/35%/当日亏损锁死护栏），全面联动情绪与记忆 1.6.0。欢迎加入 QQ 群 939220341 交流玩法、反馈建议！"
+      },
+      "en": {
+        "displayName": "Real City Life: Jobs, PC 2.0, Gaming & Screenings",
+        "description": "Give your companion a living city with jobs, banking, travel savings, Bilibili & article browsing, 2-4 player screenings, and local virtual chat. v5.0 adds a 4th preset companion avatar (Mang), explicit night-sleep & daytime-nap states, takeout & self-replenishing market, single-player game store & library with weekly sales, online lobby with explicit local NPC fill, and opt-in public-quote paper trading with strict risk guardrails. Links with Emotion & Memory 1.6.0. QQ group 939220341."
+      }
+    },
+    "webUiClient": "dist/webui.js",
+    "webUiStyle": "dist/webui.css",
+    "describe": "describe.json",
+    "icon": "assets/icon.png"
+  },
+  "scripts": {
+    "test": "node scripts/test.mjs",
+    "build": "node scripts/check-encoding.mjs && node scripts/build-webui.mjs",
+    "check": "node scripts/check-encoding.mjs"
+  }
+}
