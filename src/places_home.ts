@@ -29,7 +29,7 @@ export function observeOwnerFromText(text: string) {
 }
 
 export function syncHome(h: Home, name: string, present: boolean, others: string[], clock: string,
-  now: number, task: string, random = Math.random) {
+  now: number, task: string, random = Math.random, sleeping = false) {
   const events: [string,string][] = [];
   const log = (text:string) => { h.history = [clock + ' ' + text,...h.history].slice(0,30); };
   const residents = present ? [...others,name] : others;
@@ -42,6 +42,12 @@ export function syncHome(h: Home, name: string, present: boolean, others: string
   h.residents = residents;
   if (now - h.ownerAt >= 6*3600000) h.owner = '';
   const slot = clock.slice(0,15) + (Number(clock.slice(-2)) < 30 ? '0' : '3');
+  if (sleeping) {
+    h.slot = slot;
+    h.door = 'sleeping';
+    h.corner = corners[3];
+    return events;
+  }
   if (!present) { h.corner = '外出'; return events; }
   if (h.slot === slot && h.corner !== '外出') return events;
   const advance = h.slot !== slot;

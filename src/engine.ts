@@ -419,16 +419,19 @@ export class CityLifeEngine {
 
   private household(now:Date, date:string, active?:LifeBlock) {
     const {home:h,cityMap,travelTrips,careerState} = this.state;
-    if (!this.state.plansByDate[date]) return;
+    const sleepSt = this.getSleepState(now, active ?? undefined);
+    if (!this.state.plansByDate[date] && !sleepSt.is_sleeping) return;
     const before = JSON.stringify(h);
     const cfg = this.getCfg();
     const away = travelTrips.some(t=>['visiting','returning','traveling'].includes(tripStatus(t,now)));
-    const moving=streets.route(this.state.plansByDate[date].blocks,cityMap,this.dailyLifeContext(now));
-    const present = !moving && !away && (!active || active.poi_id===cityMap.home_poi_id);
+    const moving = this.state.plansByDate[date]
+      ? streets.route(this.state.plansByDate[date].blocks,cityMap,this.dailyLifeContext(now))
+      : null;
+    const present = sleepSt.is_sleeping || (!moving && !away && (!active || active.poi_id===cityMap.home_poi_id));
     const others = this.sharedPeers.filter(p=>p.online && p.currentPoi.category==='home')
       .map(p=>p.characterName);
     const clock = date+' '+hhmmInTz(now,this.timezone);
-    const location = moving?'途中':away ? '旅行中' : active?.poi_name || '家';
+    const location = sleepSt.is_sleeping ? '家' : moving ? '途中' : away ? '旅行中' : active?.poi_name || '家';
     if (location!==h.lastPlace) {
       if (this.state.realPlaces.some(p=>p.name===location))
         h.timeline = [clock+' 到达 '+location,...h.timeline].slice(0,50);
@@ -437,7 +440,7 @@ export class CityLifeEngine {
     const tasks:Record<string,string> = {programmer:'调试桌面小工具',media_editor:'剪好一段生活短片',
       museum_guide:'整理展览手记',bookseller:'制作手绘书签'};
     for (const [kind,text] of syncHome(h,cfg.characterName,present,others,clock,now.getTime(),
-      tasks[careerState.jobId] || '整理旅行相册')) this.once(kind,text);
+      tasks[careerState.jobId] || '整理旅行相册', Math.random, sleepSt.is_sleeping)) this.once(kind,text);
     if (before!==JSON.stringify(h)) this.save();
   }
 
