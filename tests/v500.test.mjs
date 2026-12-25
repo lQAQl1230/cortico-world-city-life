@@ -202,3 +202,28 @@ test('v5.0 cross-day partial quote + sell A before B refresh keeps per-position 
     h.cleanup();
   }
 });
+
+test('v5.0.2 statutory holiday day-off skips work shifts on normal Chinese public holidays', async () => {
+  const { statutoryHolidayFor, isStatutoryHoliday } = await import('../src/festivals.ts');
+  assert.equal(statutoryHolidayFor('2026-02-16')?.name, '春节假期');
+  assert.equal(statutoryHolidayFor('2026-02-16')?.total_days, 8);
+  assert.equal(statutoryHolidayFor('2026-10-01')?.name, '国庆假期');
+  assert.equal(statutoryHolidayFor('2026-05-01')?.total_days, 5);
+  assert.equal(isStatutoryHoliday('2026-12-25'), false);
+
+  const h = makeHarness();
+  try {
+    // 2026-10-01 (Thursday, National Day) -> no work block scheduled
+    const holidayPlan = await h.engine.generatePlan('2026-10-01', { runAutonomy: false });
+    assert.equal(holidayPlan.blocks.some((b) => b.block_kind === 'work'), false);
+    // 2026-12-25 (Friday, Christmas, not a statutory day off) -> normal work block scheduled
+    const xmasPlan = await h.engine.generatePlan('2026-12-25', { runAutonomy: false });
+    assert.equal(xmasPlan.blocks.some((b) => b.block_kind === 'work'), true);
+    // Disabling holidayDayOff restores work block on 2026-10-01
+    h.engine.saveFestivals({ enabled: true, builtins: true, holidayDayOff: false, events: [] });
+    const workOnHoliday = await h.engine.generatePlan('2026-10-01', { runAutonomy: false });
+    assert.equal(workOnHoliday.blocks.some((b) => b.block_kind === 'work'), true);
+  } finally {
+    h.cleanup();
+  }
+});

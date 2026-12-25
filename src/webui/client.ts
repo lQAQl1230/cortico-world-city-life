@@ -17,6 +17,10 @@ import starAvatar from './assets/pet_gpt_avatar.png';
 import mangSprite from './assets/pet_mang.png';
 import mangAvatar from './assets/pet_mang_avatar.png';
 import { renderDigitalV5Panel } from './digital_v5_panel.ts';
+import { renderComicStudioPanel, type ComicPanelCandidate } from './comic_panel.ts';
+import { renderStarpostBoardPanel } from './starpost_panel.ts';
+import type { ComicRecord } from '../image_studio.ts';
+import type { StarpostSerializedPost } from '../starpost_board.ts';
 import './style.css';
 
 function validate(raw:any) {
@@ -215,7 +219,28 @@ interface StateSnapshot {
     imageWindowEnd: string;
     comfyUrl: string;
     checkpointName: string;
+    imageBackend?: 'comfy' | 'cloud';
+    cloudImageApiBase?: string;
+    hasCloudImageKey?: boolean;
+    cloudImageModel?: string;
+    cloudImageSize?: string;
+    cloudImageUseRef?: boolean;
+    dailyImageQuota?: number;
+    weeklyComicQuota?: number;
+    enableCompositionDiversity?: boolean;
     prepareImagesWithPlan: boolean;
+  };
+  image_studio?: {
+    candidates: ComicPanelCandidate[];
+    comics: ComicRecord[];
+    weeklyQuota: number;
+    dailyQuota: number;
+  };
+  starpost_board?: {
+    today: string;
+    mood_tags: string[];
+    due_capsules: number;
+    posts: StarpostSerializedPost[];
   };
 }
 
@@ -332,8 +357,11 @@ const consolePanel: WebUiPanel = {
           <button class="cl-tab" data-tab="economy" type="button">钱包与礼物</button>
           <button class="cl-tab" data-tab="transports" type="button">交通方式</button>
           <button class="cl-tab" data-tab="career" type="button">职场·梦想·远行</button>
+          <button class="cl-tab" data-tab="starpost" type="button">星邮树洞</button>
         </nav>
         <div id="cl-banner" class="cl-banner" role="status" hidden></div>
+
+        <section id="cl-tab-starpost" class="cl-panel" hidden></section>
 
         <section id="cl-tab-map" class="cl-panel">
           <div class="cl-map-layout">
@@ -411,6 +439,7 @@ const consolePanel: WebUiPanel = {
             <p class="cl-muted" id="cl-week-msg">汇总这一周去过哪、花了多少、遇见谁。</p>
             <div id="cl-week-card"></div>
           </div>
+          <div id="cl-comic-studio-host"></div>
         </section>
 
         <section id="cl-tab-settings" class="cl-panel" hidden>
@@ -447,17 +476,30 @@ const consolePanel: WebUiPanel = {
               <button id="cl-save-autonomy" class="cl-btn" type="button">保存自主生活设置</button>
             </div>
             <div class="cl-card">
-              <strong>ComfyUI 配图开关（按需启用）</strong>
-              <p class="cl-muted">没有装 ComfyUI 时保持关闭即可，全功能不受影响。</p>
-              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-comfy" type="checkbox">启用 ComfyUI 场景配图调用</label>
+              <strong>场景配图与漫画生图设置（双后端）</strong>
+              <p class="cl-muted">支持本地 ComfyUI 与云端 OpenAI 兼容生图（如 GPT 生图），关闭总开关时全功能不受影响。</p>
+              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-comfy" type="checkbox">启用场景配图 / 漫画生图总开关</label>
               <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-autofill" type="checkbox">允许白天缺图时立刻补画</label>
+              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-diversity" type="checkbox" checked>启用四维防同质化构图（景别×视角×姿态×光影）</label>
+              <div class="cl-field"><label>生图后端<select id="cl-set-imgbackend" class="cl-select"><option value="comfy">本地 ComfyUI</option><option value="cloud">云端生图（OpenAI 兼容 / GPT）</option></select></label></div>
+              <div class="cl-grid-2">
+                <div class="cl-field"><label>每日配图上限（0–6）<input id="cl-set-dailyq" class="cl-input" type="number" min="0" max="6" value="2"></label></div>
+                <div class="cl-field"><label>每周漫画上限（0–7）<input id="cl-set-weeklyq" class="cl-input" type="number" min="0" max="7" value="2"></label></div>
+              </div>
               <div class="cl-grid-2">
                 <div class="cl-field"><label>窗口开始<input id="cl-set-wstart" class="cl-input" type="time" value="07:00"></label></div>
                 <div class="cl-field"><label>窗口结束<input id="cl-set-wend" class="cl-input" type="time" value="22:00"></label></div>
               </div>
-              <div class="cl-field"><label>ComfyUI 地址<input id="cl-set-comfyurl" class="cl-input" value="http://127.0.0.1:8188"></label></div>
-              <div class="cl-field"><label>大模型文件名（留空自动识别）<input id="cl-set-ckpt" class="cl-input" placeholder="留空自动读取 ComfyUI 第一个模型"></label></div>
-              <button id="cl-save-comfy" class="cl-btn primary" type="button">保存 ComfyUI 设置</button>
+              <div class="cl-field"><label>本地 ComfyUI 地址<input id="cl-set-comfyurl" class="cl-input" value="http://127.0.0.1:8188"></label></div>
+              <div class="cl-field"><label>本地大模型文件名（留空自动识别）<input id="cl-set-ckpt" class="cl-input" placeholder="留空自动读取 ComfyUI 第一个模型"></label></div>
+              <div class="cl-field"><label>云端 API Base<input id="cl-set-cloudbase" class="cl-input" type="url" placeholder="例如 https://api.openai.com/v1"></label></div>
+              <div class="cl-field"><label>云端 API Key（<span id="cl-set-cloudkey-state">未配置</span>）<input id="cl-set-cloudkey" class="cl-input" type="password" autocomplete="off" placeholder="留空保持不变，填 __CLEAR__ 清空"></label></div>
+              <div class="cl-grid-2">
+                <div class="cl-field"><label>云端模型名<input id="cl-set-cloudmodel" class="cl-input" value="gpt-image-1"></label></div>
+                <div class="cl-field"><label>云端尺寸<input id="cl-set-cloudsize" class="cl-input" value="1024x1024"></label></div>
+              </div>
+              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-cloudref" type="checkbox">允许向云端上传头像参考图（默认关闭）</label>
+              <button id="cl-save-comfy" class="cl-btn primary" type="button">保存生图与配额设置</button>
             </div>
           </div>
         </section>
@@ -1143,6 +1185,15 @@ const consolePanel: WebUiPanel = {
       q<HTMLInputElement>('#cl-set-wend').value = state.settings.imageWindowEnd;
       q<HTMLInputElement>('#cl-set-comfyurl').value = state.settings.comfyUrl;
       q<HTMLInputElement>('#cl-set-ckpt').value = state.settings.checkpointName;
+      q<HTMLSelectElement>('#cl-set-imgbackend').value = state.settings.imageBackend || 'comfy';
+      q<HTMLInputElement>('#cl-set-diversity').checked = state.settings.enableCompositionDiversity !== false;
+      q<HTMLInputElement>('#cl-set-dailyq').value = String(state.settings.dailyImageQuota ?? 2);
+      q<HTMLInputElement>('#cl-set-weeklyq').value = String(state.settings.weeklyComicQuota ?? 2);
+      q<HTMLInputElement>('#cl-set-cloudbase').value = state.settings.cloudImageApiBase || '';
+      q('#cl-set-cloudkey-state').textContent = state.settings.hasCloudImageKey ? '已安全保存' : '未配置';
+      q<HTMLInputElement>('#cl-set-cloudmodel').value = state.settings.cloudImageModel || 'gpt-image-1';
+      q<HTMLInputElement>('#cl-set-cloudsize').value = state.settings.cloudImageSize || '1024x1024';
+      q<HTMLInputElement>('#cl-set-cloudref').checked = state.settings.cloudImageUseRef === true;
       if (statusMsg) q('#cl-action-msg').textContent = statusMsg;
 
       renderScheduleRows();
@@ -1150,6 +1201,25 @@ const consolePanel: WebUiPanel = {
       renderEconomy();
       renderTransportRows();
       renderComputer();
+      renderComicStudioPanel({
+        container: q('#cl-comic-studio-host'),
+        characterName: state.settings.characterName || '小伴',
+        candidates: state.image_studio?.candidates ?? [],
+        comics: state.image_studio?.comics ?? [],
+        weeklyQuota: state.image_studio?.weeklyQuota ?? 2,
+        runComic: (payload, okMsg = '漫画操作完成') => callAction('comicAction', [payload], okMsg),
+        loadMediaBlob: (fileName) => ctx.invokeBinary('media', [fileName]),
+      });
+      renderStarpostBoardPanel({
+        container: q('#cl-tab-starpost'),
+        characterName: state.settings.characterName || '小伴',
+        peerNames: (state.sharedPeers ?? []).map((p) => ({ id: p.instanceId, name: p.characterName })),
+        today: state.starpost_board?.today || state.date,
+        moodTags: state.starpost_board?.mood_tags ?? ['碎碎念', '有点累', '开心事', '小心愿', '漫画留念', '悄悄话'],
+        dueCapsules: state.starpost_board?.due_capsules ?? 0,
+        posts: state.starpost_board?.posts ?? [],
+        runStarpost: (payload, okMsg = '星邮操作完成') => callAction('starpostAction', [payload], okMsg),
+      });
       renderDigitalV5Panel(state, {
         container: q('#cl-tab-digital5'),
         runAction: (action, payload = {}, okMsg = '操作已完成') => callAction('digitalV5Action', [{ action, payload }], okMsg),
@@ -2927,14 +2997,27 @@ const consolePanel: WebUiPanel = {
       }
     }, { signal });
     q('#cl-save-comfy').addEventListener('click', () => {
-      void callAction('saveSettings', [{
+      const keyInput = q<HTMLInputElement>('#cl-set-cloudkey');
+      const patch: Record<string, unknown> = {
         enableComfy: q<HTMLInputElement>('#cl-set-comfy').checked,
         autoFillImages: q<HTMLInputElement>('#cl-set-autofill').checked,
+        enableCompositionDiversity: q<HTMLInputElement>('#cl-set-diversity').checked,
+        imageBackend: q<HTMLSelectElement>('#cl-set-imgbackend').value,
+        dailyImageQuota: Number(q<HTMLInputElement>('#cl-set-dailyq').value),
+        weeklyComicQuota: Number(q<HTMLInputElement>('#cl-set-weeklyq').value),
         imageWindowStart: q<HTMLInputElement>('#cl-set-wstart').value,
         imageWindowEnd: q<HTMLInputElement>('#cl-set-wend').value,
         comfyUrl: q<HTMLInputElement>('#cl-set-comfyurl').value,
         checkpointName: q<HTMLInputElement>('#cl-set-ckpt').value,
-      }], 'ComfyUI 设置已保存');
+        cloudImageApiBase: q<HTMLInputElement>('#cl-set-cloudbase').value,
+        cloudImageModel: q<HTMLInputElement>('#cl-set-cloudmodel').value,
+        cloudImageSize: q<HTMLInputElement>('#cl-set-cloudsize').value,
+        cloudImageUseRef: q<HTMLInputElement>('#cl-set-cloudref').checked,
+      };
+      if (keyInput.value.trim()) patch.cloudImageApiKey = keyInput.value.trim();
+      void callAction('saveSettings', [patch], '生图与配额设置已保存').then((ok) => {
+        if (ok) keyInput.value = '';
+      });
     }, { signal });
 
     q('#cl-festival-add').addEventListener('click',()=>{addFestival();markFestivalDirty();},{signal});

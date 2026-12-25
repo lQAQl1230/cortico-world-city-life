@@ -46,6 +46,15 @@ export interface CityLifeConfigSection extends WorldSection {
   imageWindowEnd: string;
   comfyUrl: string;
   checkpointName: string;
+  imageBackend: 'comfy' | 'cloud';
+  cloudImageApiBase: string;
+  cloudImageApiKey: string;
+  cloudImageModel: string;
+  cloudImageSize: string;
+  cloudImageUseRef: boolean;
+  dailyImageQuota: number;
+  weeklyComicQuota: number;
+  enableCompositionDiversity: boolean;
   engineUrl: string;
   enableAiAutonomy: boolean;
   emotionEngineUrl: string;
@@ -77,6 +86,15 @@ export const CITY_LIFE_DEFAULTS: CityLifeConfigSection = {
   imageWindowEnd: '22:00',
   comfyUrl: 'http://127.0.0.1:8188',
   checkpointName: '',
+  imageBackend: 'comfy',
+  cloudImageApiBase: '',
+  cloudImageApiKey: '',
+  cloudImageModel: 'gpt-image-1',
+  cloudImageSize: '1024x1024',
+  cloudImageUseRef: false,
+  dailyImageQuota: 2,
+  weeklyComicQuota: 2,
+  enableCompositionDiversity: true,
   engineUrl: '',
   enableAiAutonomy: true,
   emotionEngineUrl: '',
@@ -207,6 +225,43 @@ export function cityLifeConfigGroups(language: Language = 'zh'): ConfigGroup[] {
           'worlds.city-life.checkpointName': {
             type: 'string',
             title: isZh ? '指定大模型文件名（留空自动探测）' : 'Checkpoint Filename (Auto if Empty)',
+          },
+          'worlds.city-life.imageBackend': {
+            type: 'string',
+            title: isZh ? '生图后端（本地 ComfyUI / 云端 OpenAI 兼容）' : 'Image Backend',
+            enum: ['comfy', 'cloud'],
+          },
+          'worlds.city-life.cloudImageApiBase': {
+            type: 'string',
+            title: isZh ? '云端生图 API Base（如 https://api.openai.com/v1）' : 'Cloud Image API Base',
+          },
+          'worlds.city-life.cloudImageApiKey': {
+            type: 'string',
+            title: isZh ? '云端生图 API Key（仅本地保存，不回传面板）' : 'Cloud Image API Key',
+          },
+          'worlds.city-life.cloudImageModel': {
+            type: 'string',
+            title: isZh ? '云端生图模型名（如 gpt-image-1）' : 'Cloud Image Model',
+          },
+          'worlds.city-life.cloudImageSize': {
+            type: 'string',
+            title: isZh ? '云端生图尺寸（如 1024x1024）' : 'Cloud Image Size',
+          },
+          'worlds.city-life.cloudImageUseRef': {
+            type: 'boolean',
+            title: isZh ? '允许向云端上传参考图（默认关闭）' : 'Upload Reference Image to Cloud (Opt-in)',
+          },
+          'worlds.city-life.dailyImageQuota': {
+            type: 'number',
+            title: isZh ? '每日日常配图上限（0–6 张）' : 'Daily Image Quota (0-6)',
+          },
+          'worlds.city-life.weeklyComicQuota': {
+            type: 'number',
+            title: isZh ? '每周四格漫画上限（0–7 篇）' : 'Weekly Comic Quota (0-7)',
+          },
+          'worlds.city-life.enableCompositionDiversity': {
+            type: 'boolean',
+            title: isZh ? '启用四维防同质化构图' : 'Enable 4D Composition Diversity',
           },
         },
       },

@@ -154,9 +154,33 @@ import {
   type SleepState,
   type StockQuote,
 } from './digital_v5.ts';
+import {
+  buildCloudNaturalPrompt,
+  buildDefaultComicPanels,
+  clampQuota,
+  commitQuota,
+  createEmptyImageStudioState,
+  generateCloudImage,
+  pickComposition4D,
+  recordComposition4D,
+  releaseQuota,
+  reserveQuota,
+  sanitizeSecretError,
+  type ComicRecord,
+  type ImageStudioState,
+} from './image_studio.ts';
+import {
+  STARPOST_MOOD_TAGS,
+  buildFallbackStarpostReply,
+  isPostSealed,
+  serializeStarpost,
+  type StarpostPost,
+} from './starpost_board.ts';
 
 interface PersistedState {
   digitalV5?: DigitalV5State;
+  imageStudio?: ImageStudioState;
+  starpostBoard?: StarpostPost[];
   home: Home;
   realPlaces: Place[];
   living?: LifeState;
@@ -279,6 +303,9 @@ export class CityLifeEngine {
   private autonomyPromise: Promise<AutonomousAction> | null = null;
   private unexpectedPending = false;
   private emotionBlockPending = false;
+  public imageFetchFn?: typeof fetch;
+  private photoInFlight = new Map<string, Promise<{ ok: boolean; file: string; message: string; backend?: string; composition?: string }>>();
+  private comicLockChain = new Map<string, Promise<unknown>>();
   readonly maxDailyReplans = 3;
 
   constructor(
@@ -313,8 +340,16 @@ export class CityLifeEngine {
         if (raw && typeof raw === 'object' && raw.cityMap?.pois?.length) {
           const defV5 = createDefaultDigitalV5();
           const rawV5 = raw.digitalV5 && typeof raw.digitalV5 === 'object' ? raw.digitalV5 : undefined;
+          const defStudio = createEmptyImageStudioState();
+          const rawStudio = raw.imageStudio && typeof raw.imageStudio === 'object' ? raw.imageStudio : undefined;
           return {
             digitalV5: rawV5 ? { ...defV5, ...rawV5, autonomy: { ...defV5.autonomy, ...(rawV5.autonomy ?? {}) } } : defV5,
+            imageStudio: rawStudio ? {
+              recentCompositions: Array.isArray(rawStudio.recentCompositions) ? rawStudio.recentCompositions.slice(-12) : [],
+              quotaLedger: rawStudio.quotaLedger && typeof rawStudio.quotaLedger === 'object' ? rawStudio.quotaLedger : {},
+              comics: Array.isArray(rawStudio.comics) ? rawStudio.comics.slice(0, 60) : [],
+            } : defStudio,
+            starpostBoard: Array.isArray(raw.starpostBoard) ? raw.starpostBoard.slice(0, 200) : [],
             home: {...newHome(),...raw.home},
             realPlaces: Array.isArray(raw.realPlaces) ? raw.realPlaces : [],
             living: raw.living && typeof raw.living === 'object' && !Array.isArray(raw.living) ? raw.living : {},
@@ -346,6 +381,8 @@ export class CityLifeEngine {
     }
     return {
       digitalV5: createDefaultDigitalV5(),
+      imageStudio: createEmptyImageStudioState(),
+      starpostBoard: [],
       home: newHome(), realPlaces: [],
       living: {},
       syncedMeetupKeys: [],
@@ -2061,6 +2098,7 @@ export class CityLifeEngine {
   }
 
   async runAutonomousLifeTick(): Promise<AutonomousAction> {
+    try { this.checkStarpostOnIdle(); } catch { /* non-fatal */ }
     if (this.getCfg().enableAiAutonomy === false) return { date: this.todayStr(), action: 'none', acted: false, reason: 'disabled' };
     if (this.autonomyPromise) return this.autonomyPromise;
     const date = this.todayStr();
@@ -2368,7 +2406,9 @@ export class CityLifeEngine {
       .filter((block) => !retained.some((old) => old.block_id === block.block_id));
     const fixed = [...retained, ...travel];
     const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
-    if (weekday > 0 && weekday < 6 && !fixed.some((block) => block.block_kind === 'work')) {
+    const holidayOff = this.state.festivals.enabled && this.state.festivals.builtins && this.state.festivals.holidayDayOff !== false
+      && festival.isStatutoryHoliday(date);
+    if (weekday > 0 && weekday < 6 && !holidayOff && !fixed.some((block) => block.block_kind === 'work')) {
       const jobId = this.state.careerState.jobId;
       const work = scheduleWorkShift(date, jobId, resolveJob(this.state.careerState, jobId), 9, this.state.cityMap);
       if (!fixed.some((block) => block.start_at < work.end_at && block.end_at > work.start_at)) fixed.push(work);
@@ -2880,7 +2920,22 @@ export class CityLifeEngine {
     date: string,
     blockId: string,
     opts: { force?: boolean } = {},
-  ): Promise<{ ok: boolean; file: string; message: string }> {
+  ): Promise<{ ok: boolean; file: string; message: string; backend?: string; composition?: string }> {
+    const inflightKey = `${date}:${blockId}`;
+    const existingTask = this.photoInFlight.get(inflightKey);
+    if (existingTask) return existingTask;
+    const task = this._ensureBlockPhotoInner(date, blockId, opts).finally(() => {
+      if (this.photoInFlight.get(inflightKey) === task) this.photoInFlight.delete(inflightKey);
+    });
+    this.photoInFlight.set(inflightKey, task);
+    return task;
+  }
+
+  private async _ensureBlockPhotoInner(
+    date: string,
+    blockId: string,
+    opts: { force?: boolean } = {},
+  ): Promise<{ ok: boolean; file: string; message: string; backend?: string; composition?: string }> {
     const plan = this.state.plansByDate[date];
     const blk = plan?.blocks.find((b) => b.block_id === blockId);
     if (!plan || !blk) return { ok: false, file: '', message: '找不到对应日程块。' };
@@ -2888,8 +2943,11 @@ export class CityLifeEngine {
       return { ok: true, file: blk.image_file, message: '命中已缓存的场景图。' };
     }
     const cfg = this.getCfg();
+    if (cfg.imageBackend === 'cloud' && !cfg.enableComfy) {
+      return { ok: false, file: '', message: '未开启生图总开关，已阻止云端计费生图。' };
+    }
     if (!opts.force) {
-      if (!cfg.enableComfy) return { ok: false, file: '', message: '未开启 ComfyUI 场景配图调用开关。' };
+      if (!cfg.enableComfy) return { ok: false, file: '', message: '未开启场景配图总开关。' };
       const nowHhmm = hhmmInTz(new Date(), this.timezone);
       const inWin = inTimeWindow(nowHhmm, cfg.imageWindowStart, cfg.imageWindowEnd);
       if (!inWin && !cfg.autoFillImages) {
@@ -2897,90 +2955,697 @@ export class CityLifeEngine {
       }
     }
 
-    const comfyBase = (cfg.comfyUrl || 'http://127.0.0.1:8188').replace(/\/+$/, '');
-    const ckpt = await this.pickCheckpoint(comfyBase, cfg.checkpointName);
-    const seed = Math.floor(Math.random() * 2_000_000_000);
-    const scene = this.state.realPlaces.find(p=>p.name===blk.poi_name)?.scenePrompt || blk.scene_hint_en || (blk.is_indoor ? 'cozy indoor scenery' : 'outdoor city street') + ', ' + blk.poi_name;
-    const weatherTags = blk.block_kind === 'travel' ? blk.destination_weather_tags_en
-      : !blk.is_indoor && this.getWeatherSync(date).is_rain ? 'rainy weather' : '';
-    const outfit=goals.clothes.find(x=>x.name===this.state.living?.wearing)?.prompt_en||'';
-    const prompt = ['1girl, solo, anime illustration, cute chibi aesthetic', scene, weatherTags,outfit,
-      'best quality, masterpiece, soft lighting'].filter(Boolean).join(', ');
-    const workflow = {
-      '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpt } },
-      '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
-      '3': { class_type: 'CLIPTextEncode', inputs: { text: 'lowres, bad anatomy, watermark, blurry, text', clip: ['1', 1] } },
-      '4': { class_type: 'EmptyLatentImage', inputs: { width: 832, height: 1024, batch_size: 1 } },
-      '5': {
-        class_type: 'KSampler',
-        inputs: {
-          seed, steps: 20, cfg: 6.5, sampler_name: 'euler', scheduler: 'normal',
-          denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0],
-        },
-      },
-      '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
-      '7': { class_type: 'SaveImage', inputs: { filename_prefix: `citylife_${date}_${blk.block_id}`, images: ['6', 0] } },
-    };
+    const studio = this.ensureImageStudio();
+    const dailyCap = clampQuota(cfg.dailyImageQuota, 2, 6);
+    const q = reserveQuota(studio, date, 'daily', dailyCap, blockId);
+    if (!q.ok) return { ok: false, file: '', message: q.message };
 
-    const submit = await fetch(`${comfyBase}/prompt`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prompt: workflow }),
-      signal: AbortSignal.timeout(10000),
-    });
-    if (!submit.ok) throw new Error(`提交 ComfyUI 任务失败 (${submit.status})`);
-    const { prompt_id: promptId } = (await submit.json()) as { prompt_id?: string };
-    if (!promptId) throw new Error('ComfyUI 未返回任务 ID');
+    let committed = false;
+    try {
+      const useDiv = cfg.enableCompositionDiversity !== false;
+      const parsedHour = Number(String(blk.start_at || '').slice(11, 13));
+      const startHour = Number.isFinite(parsedHour) && parsedHour >= 0 && parsedHour <= 23 ? parsedHour : 14;
+      const isRain = !blk.is_indoor && this.getWeatherSync(date).is_rain;
+      const comp = useDiv
+        ? pickComposition4D(studio, { isIndoor: blk.is_indoor, isRain, hour: startHour, seedHint: `${date}:${blk.block_id}` })
+        : null;
+      const scene = this.state.realPlaces.find((p) => p.name === blk.poi_name)?.scenePrompt
+        || blk.scene_hint_en
+        || `${blk.is_indoor ? 'cozy indoor scenery' : 'outdoor city street'}, ${blk.poi_name}`;
+      const weatherTags = blk.block_kind === 'travel'
+        ? blk.destination_weather_tags_en
+        : (isRain ? 'rainy weather' : '');
+      const outfit = goals.clothes.find((x) => x.name === this.state.living?.wearing)?.prompt_en || '';
+      const isMeetup = Boolean(blk.meetup_id && blk.status !== 'cancelled');
 
-    const deadline = Date.now() + 180_000;
-    while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 1200));
-      const histResp = await fetch(`${comfyBase}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(5000) });
-      if (!histResp.ok) continue;
-      const hist = (await histResp.json()) as Record<string, {
-        status?: { status_str?: string; messages?: unknown[] };
-        outputs?: Record<string, { images?: Array<{ filename: string; subfolder?: string; type?: string }> }>;
-      }>;
-      const entry = hist[promptId];
-      if (!entry) continue;
-      if (entry.status?.status_str === 'error') {
-        throw new Error('ComfyUI 工作流执行失败，请检查模型或显存状态');
-      }
-      for (const nodeOut of Object.values(entry.outputs ?? {})) {
-        const img = nodeOut.images?.[0];
-        if (!img?.filename) continue;
-        const viewUrl = `${comfyBase}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder ?? '')}&type=${encodeURIComponent(img.type ?? 'output')}`;
-        const viewResp = await fetch(viewUrl, { signal: AbortSignal.timeout(15000) });
-        if (!viewResp.ok) throw new Error('下载 ComfyUI 生成图片失败');
-        const bytes = Buffer.from(await viewResp.arrayBuffer());
-        const fileName = `${nextUid(`${date}_${blk.block_id}`)}.png`;
-        writeFileSync(join(this.mediaDir, fileName), bytes);
+      if (cfg.imageBackend === 'cloud') {
+        const prompt = buildCloudNaturalPrompt({
+          avatar: cfg.petAvatar || 'cat',
+          scene,
+          outfit,
+          weather: weatherTags,
+          compositionPrompt: comp?.prompt,
+          isMeetup,
+        });
+        const useRef = cfg.cloudImageUseRef === true;
+        const res = await generateCloudImage({
+          apiBase: cfg.cloudImageApiBase || '',
+          apiKey: cfg.cloudImageApiKey || '',
+          model: cfg.cloudImageModel || 'gpt-image-1',
+          size: cfg.cloudImageSize || '1024x1024',
+          prompt,
+          useRef,
+          refBytes: useRef ? this.resolveAvatarRefBytes() : null,
+          fetchFn: this.imageFetchFn,
+        });
+        if (!res.ok || !res.bytes) {
+          return { ok: false, file: '', message: res.error || '云端生图失败' };
+        }
+        const fileName = `${nextUid(`${date}_${blk.block_id}`)}${res.ext || '.png'}`;
+        writeFileSync(join(this.mediaDir, fileName), res.bytes);
         blk.image_file = fileName;
+        commitQuota(studio, date, 'daily', q.token, fileName);
+        committed = true;
+        if (comp) recordComposition4D(studio, comp);
         this.save();
-        return { ok: true, file: fileName, message: '场景配图已生成并缓存。' };
+        return { ok: true, file: fileName, message: `云端配图完成（${res.model}）。`, backend: 'cloud', composition: comp?.signature };
       }
+
+      const comfyBase = (cfg.comfyUrl || 'http://127.0.0.1:8188').replace(/\/+$/, '');
+      const ckpt = await this.pickCheckpoint(comfyBase, cfg.checkpointName);
+      const seed = Math.floor(Math.random() * 2_000_000_000);
+      const subjectTag = isMeetup ? 'two anime companions together, candid interaction' : 'anime illustration, expressive daily companion';
+      const prompt = [subjectTag, scene, weatherTags, outfit, comp?.prompt, 'best quality, masterpiece'].filter(Boolean).join(', ');
+      const workflow = {
+        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpt } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+        '3': { class_type: 'CLIPTextEncode', inputs: { text: 'lowres, bad anatomy, watermark, blurry, text', clip: ['1', 1] } },
+        '4': { class_type: 'EmptyLatentImage', inputs: { width: 832, height: 1024, batch_size: 1 } },
+        '5': {
+          class_type: 'KSampler',
+          inputs: {
+            seed, steps: 20, cfg: 6.5, sampler_name: 'euler', scheduler: 'normal',
+            denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0],
+          },
+        },
+        '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
+        '7': { class_type: 'SaveImage', inputs: { filename_prefix: `citylife_${date}_${blk.block_id}`, images: ['6', 0] } },
+      };
+
+      const doFetch = this.imageFetchFn ?? fetch;
+      const submit = await doFetch(`${comfyBase}/prompt`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: workflow }),
+        signal: AbortSignal.timeout(10000),
+      });
+      if (!submit.ok) throw new Error(`提交 ComfyUI 任务失败 (${submit.status})`);
+      const { prompt_id: promptId } = (await submit.json()) as { prompt_id?: string };
+      if (!promptId) throw new Error('ComfyUI 未返回任务 ID');
+
+      const deadline = Date.now() + 180_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 1200));
+        const histResp = await doFetch(`${comfyBase}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(5000) });
+        if (!histResp.ok) continue;
+        const hist = (await histResp.json()) as Record<string, {
+          status?: { status_str?: string; messages?: unknown[] };
+          outputs?: Record<string, { images?: Array<{ filename: string; subfolder?: string; type?: string }> }>;
+        }>;
+        const entry = hist[promptId];
+        if (!entry) continue;
+        if (entry.status?.status_str === 'error') {
+          throw new Error('ComfyUI 工作流执行失败，请检查模型或显存状态');
+        }
+        for (const nodeOut of Object.values(entry.outputs ?? {})) {
+          const img = nodeOut.images?.[0];
+          if (!img?.filename) continue;
+          const viewUrl = `${comfyBase}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder ?? '')}&type=${encodeURIComponent(img.type ?? 'output')}`;
+          const viewResp = await doFetch(viewUrl, { signal: AbortSignal.timeout(15000) });
+          if (!viewResp.ok) throw new Error('下载 ComfyUI 生成图片失败');
+          const bytes = Buffer.from(await viewResp.arrayBuffer());
+          const fileName = `${nextUid(`${date}_${blk.block_id}`)}.png`;
+          writeFileSync(join(this.mediaDir, fileName), bytes);
+          blk.image_file = fileName;
+          commitQuota(studio, date, 'daily', q.token, fileName);
+          committed = true;
+          if (comp) recordComposition4D(studio, comp);
+          this.save();
+          return { ok: true, file: fileName, message: '场景配图已生成并缓存。', backend: 'comfy', composition: comp?.signature };
+        }
+      }
+      throw new Error('等待 ComfyUI 出图超时');
+    } finally {
+      if (!committed) releaseQuota(studio, date, 'daily', q.token);
     }
-    throw new Error('等待 ComfyUI 出图超时');
   }
 
   async renderPlanPhotos(date: string, opts: { force?: boolean; maxBlocks?: number } = {}): Promise<number> {
     const plan = this.state.plansByDate[date];
     if (!plan) return 0;
+    const cfg = this.getCfg();
+    if (!opts.force && !cfg.enableComfy) return 0;
     const candidates = [...plan.blocks]
       .filter((b) => b.status !== 'cancelled' && b.status !== 'completed')
       .sort((a, b) => (a.is_highlight === b.is_highlight ? 0 : a.is_highlight ? -1 : 1));
     let count = 0;
-    const limit = opts.maxBlocks ?? 2;
+    const limit = opts.maxBlocks ?? clampQuota(cfg.dailyImageQuota, 2, 6);
     for (const blk of candidates) {
       if (count >= limit) break;
       try {
         const res = await this.ensureBlockPhoto(date, blk.block_id, { force: opts.force });
         if (res.ok) count += 1;
+        else break;
       } catch {
         break;
       }
     }
     return count;
+  }
+
+  private ensureImageStudio(): ImageStudioState {
+    if (!this.state.imageStudio) {
+      this.state.imageStudio = createEmptyImageStudioState();
+    }
+    return this.state.imageStudio;
+  }
+
+  private resolveAvatarRefBytes(): Uint8Array | null {
+    const cfg = this.getCfg();
+    const raw = cfg.customAvatarDataUrl;
+    if (raw && raw.startsWith('data:image/')) {
+      const idx = raw.indexOf(',');
+      if (idx > 0) return new Uint8Array(Buffer.from(raw.slice(idx + 1), 'base64'));
+    }
+    return null;
+  }
+
+  listComicCandidates(limit = 12): Array<{
+    event_id: string; date: string; title: string; summary: string;
+    poi_name: string; scene_hint_en: string; mood: string; source: string;
+  }> {
+    const out: Array<{
+      event_id: string; date: string; title: string; summary: string;
+      poi_name: string; scene_hint_en: string; mood: string; source: string;
+    }> = [];
+    const seen = new Set<string>();
+    const now = new Date();
+    const today = dateStrInTz(now, this.timezone);
+    const clock = `${today}T${hhmmInTz(now, this.timezone)}:00`;
+    const plan = this.state.plansByDate[today];
+    if (plan) {
+      for (const blk of [...plan.blocks].reverse()) {
+        if (blk.status === 'cancelled') continue;
+        const occurred = blk.status === 'completed' || blk.start_at <= clock;
+        if (!occurred) continue;
+        const act = String(blk.activity || '').trim();
+        if (!act || /睡觉|熟睡|入睡/.test(act)) continue;
+        const eid = `blk:${plan.date}:${blk.block_id}`;
+        if (seen.has(eid)) continue;
+        seen.add(eid);
+        out.push({
+          event_id: eid, date: plan.date, title: `${blk.poi_name} · ${act.slice(0, 14)}`,
+          summary: `在${blk.poi_name}：${act}`, poi_name: blk.poi_name || '城市一角',
+          scene_hint_en: blk.scene_hint_en || '', mood: blk.mood || '开心', source: 'plan_block',
+        });
+      }
+    }
+    for (const m of [...(this.state.memories || [])].reverse()) {
+      const summary = String(m.summary || '').trim();
+      if (!summary) continue;
+      const eid = `mem:${m.id || summary.slice(0, 12)}`;
+      if (seen.has(eid)) continue;
+      seen.add(eid);
+      out.push({
+        event_id: eid, date: String(m.at || today).slice(0, 10),
+        title: summary.slice(0, 16), summary, poi_name: m.poi_name || '城市一角',
+        scene_hint_en: '', mood: m.category === 'relation' ? '开心' : '平静', source: `memory:${m.category}`,
+      });
+    }
+    return out.slice(0, Math.max(1, limit));
+  }
+
+  private async renderSingleComicPanel(
+    comic: ComicRecord,
+    panelIdx: number,
+  ): Promise<{ ok: boolean; file: string; info: string }> {
+    const cfg = this.getCfg();
+    const panel = comic.panels[panelIdx];
+    if (!panel) return { ok: false, file: '', info: '分格不存在' };
+    if (comic.backend === 'cloud') {
+      const prompt = buildCloudNaturalPrompt({
+        avatar: cfg.petAvatar || 'cat',
+        scene: panel.visual_prompt_en,
+        extra: 'Single 4-koma manga panel illustration, expressive cel-shaded framing, strictly no text, no speech bubbles.',
+      });
+      const useRef = cfg.cloudImageUseRef === true;
+      const res = await generateCloudImage({
+        apiBase: cfg.cloudImageApiBase || '',
+        apiKey: cfg.cloudImageApiKey || '',
+        model: cfg.cloudImageModel || 'gpt-image-1',
+        size: cfg.cloudImageSize || '1024x1024',
+        prompt,
+        useRef,
+        refBytes: useRef ? this.resolveAvatarRefBytes() : null,
+        fetchFn: this.imageFetchFn,
+      });
+      if (!res.ok || !res.bytes) {
+        return { ok: false, file: '', info: sanitizeSecretError(res.error || '云端面板生成失败', cfg.cloudImageApiKey || '') };
+      }
+      const fname = `${nextUid(`comic_${comic.comic_id}_p${panelIdx}`)}${res.ext || '.png'}`;
+      writeFileSync(join(this.mediaDir, fname), res.bytes);
+      return { ok: true, file: fname, info: `cloud:${res.model}` };
+    }
+
+    const comfyBase = (cfg.comfyUrl || 'http://127.0.0.1:8188').replace(/\/+$/, '');
+    const doFetch = this.imageFetchFn ?? fetch;
+    try {
+      const ckpt = await this.pickCheckpoint(comfyBase, cfg.checkpointName);
+      const seed = Math.floor(Math.random() * 2_000_000_000);
+      const outfit = goals.clothes.find((x) => x.name === this.state.living?.wearing)?.prompt_en || 'casual everyday outfit';
+      const cleanPanel = panel.visual_prompt_en.replace(/\b(4-?koma|comic|manga|panels?|split[\s_-]?screen|no text|no speech bubbles?)\b/gi, '');
+      const prompt = ['1girl, solo, anime illustration', outfit, cleanPanel, 'best quality, masterpiece'].filter(Boolean).join(', ');
+      const negPrompt = 'lowres, bad anatomy, 4koma, comic, manga, manga panels, split screen, multiple views, border, frame, text, speech bubble, letters, dialogue, watermark, blurry, 2girls';
+      const latW = comic.layout === '1x4' ? 896 : 768;
+      const latH = comic.layout === '1x4' ? 704 : 768;
+      const workflow = {
+        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpt } },
+        '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
+        '3': { class_type: 'CLIPTextEncode', inputs: { text: negPrompt, clip: ['1', 1] } },
+        '4': { class_type: 'EmptyLatentImage', inputs: { width: latW, height: latH, batch_size: 1 } },
+        '5': { class_type: 'KSampler', inputs: { seed, steps: 20, cfg: 6.5, sampler_name: 'euler', scheduler: 'normal', denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0] } },
+        '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
+        '7': { class_type: 'SaveImage', inputs: { filename_prefix: `comic_${comic.comic_id}_p${panelIdx}`, images: ['6', 0] } },
+      };
+      const submit = await doFetch(`${comfyBase}/prompt`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt: workflow }), signal: AbortSignal.timeout(10000),
+      });
+      if (!submit.ok) return { ok: false, file: '', info: `ComfyUI 任务提交失败 (${submit.status})` };
+      const { prompt_id: promptId } = (await submit.json()) as { prompt_id?: string };
+      if (!promptId) return { ok: false, file: '', info: 'ComfyUI 未返回任务 ID' };
+      const deadline = Date.now() + 180_000;
+      while (Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 800));
+        const histResp = await doFetch(`${comfyBase}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(5000) });
+        if (!histResp.ok) continue;
+        const hist = (await histResp.json()) as Record<string, { status?: { status_str?: string }; outputs?: Record<string, { images?: Array<{ filename: string; subfolder?: string; type?: string }> }> }>;
+        const entry = hist[promptId];
+        if (!entry) continue;
+        if (entry.status?.status_str === 'error') return { ok: false, file: '', info: 'ComfyUI 执行失败' };
+        for (const nodeOut of Object.values(entry.outputs ?? {})) {
+          const img = nodeOut.images?.[0];
+          if (!img?.filename) continue;
+          const viewUrl = `${comfyBase}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder ?? '')}&type=${encodeURIComponent(img.type ?? 'output')}`;
+          const viewResp = await doFetch(viewUrl, { signal: AbortSignal.timeout(15000) });
+          if (!viewResp.ok) return { ok: false, file: '', info: '下载 ComfyUI 面板图片失败' };
+          const fname = `${nextUid(`comic_${comic.comic_id}_p${panelIdx}`)}.png`;
+          writeFileSync(join(this.mediaDir, fname), Buffer.from(await viewResp.arrayBuffer()));
+          return { ok: true, file: fname, info: 'comfy:local' };
+        }
+      }
+      return { ok: false, file: '', info: 'ComfyUI 面板渲染超时' };
+    } catch (err) {
+      return { ok: false, file: '', info: sanitizeSecretError(err instanceof Error ? err.message : err) };
+    }
+  }
+
+  private withComicLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.comicLockChain.get(key) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(fn);
+    const cleanup = next.then(() => {}, () => {}).finally(() => {
+      if (this.comicLockChain.get(key) === cleanup) this.comicLockChain.delete(key);
+    });
+    this.comicLockChain.set(key, cleanup);
+    return next;
+  }
+
+  async runComicAction(action: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; status?: string; reason: string; comic?: ComicRecord }> {
+    const lockKey = action === 'draft' ? '__draft__' : (String(payload.comic_id ?? '').trim() || '__global__');
+    return this.withComicLock(lockKey, () => this._runComicActionLocked(action, payload));
+  }
+
+  private async _runComicActionLocked(action: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; status?: string; reason: string; comic?: ComicRecord }> {
+    const studio = this.ensureImageStudio();
+    const cfg = this.getCfg();
+    const today = dateStrInTz(new Date(), this.timezone);
+
+    if (action === 'draft') {
+      const cands = this.listComicCandidates(30);
+      const evReq = String(payload.event_id ?? '').trim();
+      const summaryReq = String(payload.summary ?? '').trim();
+      const picked = evReq
+        ? cands.find((c) => c.event_id === evReq)
+        : (summaryReq ? undefined : cands[0]);
+      if (evReq && !picked) throw new Error('未找到对应的真实已发生事件，请刷新后重试');
+      if (!picked && !summaryReq) throw new Error('当前暂无可绘制的真实事件，请先完成今日行程或输入事件摘要');
+      const layout = payload.layout === '1x4' ? '1x4' : '2x2';
+      const mode = payload.mode === 'cloud_direct' ? 'cloud_direct' : 'four_panel';
+      const rawBe = String(payload.backend || cfg.imageBackend || 'comfy');
+      const backend = rawBe === 'cloud' ? 'cloud' : 'comfy';
+      const title = String(payload.title || picked?.title || '今日小剧场').trim().slice(0, 40);
+      const summary = (picked ? picked.summary : summaryReq).slice(0, 200);
+      const nowIso = new Date().toISOString();
+      const comic: ComicRecord = {
+        comic_id: nextUid('comic'),
+        source_type: picked ? 'verified_event' : 'custom_note',
+        source_event_id: picked ? picked.event_id : '',
+        date: picked?.date || today,
+        title,
+        summary,
+        poi_name: picked?.poi_name || '城市一角',
+        mood: picked?.mood || '开心',
+        layout,
+        mode,
+        backend,
+        status: 'draft',
+        quota_charged: false,
+        panels: buildDefaultComicPanels(summary, picked?.poi_name || '城市一角', picked?.scene_hint_en || '', picked?.mood || '开心'),
+        direct_file: '',
+        shared: false,
+        share_targets: [],
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      studio.comics.unshift(comic);
+      studio.comics = studio.comics.slice(0, 60);
+      this.save();
+      return { ok: true, status: 'draft', reason: '四格分镜草稿已生成', comic };
+    }
+
+    const comicId = String(payload.comic_id ?? '').trim();
+    const comic = studio.comics.find((c) => c.comic_id === comicId);
+    if (!comic) throw new Error('漫画不存在');
+
+    if (action === 'update') {
+      if (typeof payload.title === 'string' && payload.title.trim()) comic.title = payload.title.trim().slice(0, 40);
+      if ((payload.layout === '2x2' || payload.layout === '1x4') && comic.mode !== 'cloud_direct') comic.layout = payload.layout;
+      if (!comic.quota_charged) {
+        if (payload.mode === 'four_panel' || payload.mode === 'cloud_direct') comic.mode = payload.mode;
+        if (payload.backend === 'comfy' || payload.backend === 'cloud') comic.backend = payload.backend;
+      }
+      if (Array.isArray(payload.panels)) {
+        for (const item of payload.panels) {
+          if (!item || typeof item !== 'object') continue;
+          const idx = Number((item as { panel_index?: unknown }).panel_index);
+          const target = comic.panels[idx];
+          if (!target) continue;
+          if (typeof (item as { caption?: unknown }).caption === 'string') {
+            target.caption = String((item as { caption: string }).caption).trim().slice(0, 36);
+          }
+          if (!comic.quota_charged && typeof (item as { visual_prompt_en?: unknown }).visual_prompt_en === 'string' && (item as { visual_prompt_en: string }).visual_prompt_en.trim()) {
+            target.visual_prompt_en = String((item as { visual_prompt_en: string }).visual_prompt_en).trim().slice(0, 360);
+          }
+        }
+      }
+      comic.updated_at = new Date().toISOString();
+      this.save();
+      return { ok: true, status: comic.status, reason: '漫画分镜已保存', comic };
+    }
+
+    if (action === 'delete') {
+      studio.comics = studio.comics.filter((c) => c.comic_id !== comicId);
+      this.save();
+      return { ok: true, status: 'deleted', reason: '已删除漫画' };
+    }
+
+    if (action === 'share') {
+      const tgt = String(payload.target || 'city_feed');
+      if (tgt !== 'city_feed' && tgt !== 'virtual_qq') throw new Error('分享目标仅支持 city_feed 或 virtual_qq');
+      if (comic.status !== 'rendered') throw new Error('请先完成四格绘制后再分享');
+      const hasFiles = comic.mode === 'cloud_direct'
+        ? Boolean(comic.direct_file && this.resolveMediaPath(comic.direct_file) && existsSync(this.resolveMediaPath(comic.direct_file)!))
+        : comic.panels.every((p) => Boolean(p.image_file && this.resolveMediaPath(p.image_file) && existsSync(this.resolveMediaPath(p.image_file)!)));
+      if (!hasFiles) throw new Error('漫画成品图片文件缺失，无法分享');
+      const cleanNote = String(payload.note || '').trim().slice(0, 120);
+      const shareText = `分享了四格回忆漫画《${comic.title}》${cleanNote ? `：${cleanNote}` : ''}`;
+      if (tgt === 'city_feed') {
+        const room = safeSharedRoomId(cfg.sharedRoomId);
+        const list = this.state.sharedFeedByRoom[room] ?? [];
+        list.unshift({
+          id: nextUid('comic_share'),
+          at: new Date().toISOString(),
+          kind: 'greeting',
+          text: `${cfg.characterName || '小伴'} ${shareText}`,
+        });
+        this.state.sharedFeedByRoom[room] = list.slice(0, 30);
+      }
+      if (!comic.share_targets.includes(tgt)) comic.share_targets.push(tgt);
+      comic.shared = true;
+      comic.shared_note = cleanNote;
+      comic.updated_at = new Date().toISOString();
+      this.state.updates.unshift(`${shareText}（${tgt === 'city_feed' ? '同城动态' : '虚拟QQ'}）`);
+      this.state.updates = this.state.updates.slice(0, 20);
+      this.save();
+      if (tgt === 'city_feed') this.syncSharedCity();
+      return { ok: true, status: 'shared', reason: '已手动授权并发布分享', comic };
+    }
+
+    if (action === 'render' || action === 'redraw_panel') {
+      if (!cfg.enableComfy) return { ok: false, status: 'policy_skipped', reason: '未开启生图总开关', comic };
+      if (comic.mode === 'cloud_direct' && comic.backend !== 'cloud') {
+        throw new Error('云端直出四格模式需要先选择云端生图后端');
+      }
+      const effectiveResume = comic.quota_charged ? true : payload.resume !== false;
+      if (action === 'render' && comic.mode === 'cloud_direct' && effectiveResume && comic.direct_file && this.resolveMediaPath(comic.direct_file) && existsSync(this.resolveMediaPath(comic.direct_file)!)) {
+        return { ok: true, status: 'rendered', reason: '已复用现有云端直出四格成品', comic };
+      }
+
+      let qToken = '';
+      let committed = comic.quota_charged;
+      if (!committed) {
+        const weeklyCap = clampQuota(cfg.weeklyComicQuota, 2, 7);
+        const q = reserveQuota(studio, today, 'comic', weeklyCap, comic.comic_id);
+        if (!q.ok) return { ok: false, status: 'quota_exhausted', reason: q.message, comic };
+        qToken = q.token;
+      }
+
+      try {
+        if (action === 'redraw_panel') {
+          if (comic.mode !== 'four_panel') throw new Error('仅逐格合成模式支持单格重画');
+          const idx = Number(payload.panel_index);
+          if (!Number.isInteger(idx) || idx < 0 || idx > 3) throw new Error('格序号须在 0 到 3 之间');
+          const res = await this.renderSingleComicPanel(comic, idx);
+          const p = comic.panels[idx]!;
+          if (!res.ok) {
+            p.error = res.info;
+            this.save();
+            return { ok: false, status: 'render_failed', reason: res.info, comic };
+          }
+          p.image_file = res.file;
+          p.status = 'rendered';
+          p.backend = res.info;
+          p.error = '';
+          if (qToken && !committed) {
+            commitQuota(studio, today, 'comic', qToken, comic.comic_id);
+            committed = true;
+            comic.quota_charged = true;
+          }
+          const doneCnt = comic.panels.filter((x) => x.status === 'rendered' && x.image_file).length;
+          comic.status = doneCnt === 4 ? 'rendered' : 'partial';
+          comic.updated_at = new Date().toISOString();
+          this.save();
+          return { ok: true, status: comic.status, reason: `第 ${idx + 1} 格重画完成（未重复扣周额度）`, comic };
+        }
+
+        if (comic.mode === 'cloud_direct') {
+          const beatsDesc = comic.panels.map((p) => `Panel ${p.panel_index + 1} (${p.beat}): ${p.visual_prompt_en}`).join(' | ');
+          const prompt = buildCloudNaturalPrompt({
+            avatar: cfg.petAvatar || 'cat',
+            scene: beatsDesc,
+            extra: 'Clean 2x2 four-panel anime comic strip (4-koma), crisp panel borders, strictly no text, no speech bubbles.',
+          });
+          const useRef = cfg.cloudImageUseRef === true;
+          const res = await generateCloudImage({
+            apiBase: cfg.cloudImageApiBase || '',
+            apiKey: cfg.cloudImageApiKey || '',
+            model: cfg.cloudImageModel || 'gpt-image-1',
+            size: cfg.cloudImageSize || '1024x1024',
+            prompt,
+            useRef,
+            refBytes: useRef ? this.resolveAvatarRefBytes() : null,
+            fetchFn: this.imageFetchFn,
+          });
+          if (!res.ok || !res.bytes) {
+            comic.status = 'failed';
+            this.save();
+            return { ok: false, status: 'render_failed', reason: sanitizeSecretError(res.error || '云端直出失败', cfg.cloudImageApiKey || ''), comic };
+          }
+          const fname = `${nextUid(`comic_${comic.comic_id}_direct`)}${res.ext || '.png'}`;
+          writeFileSync(join(this.mediaDir, fname), res.bytes);
+          comic.direct_file = fname;
+          comic.status = 'rendered';
+          if (qToken && !committed) {
+            commitQuota(studio, today, 'comic', qToken, fname);
+            committed = true;
+            comic.quota_charged = true;
+          }
+          comic.updated_at = new Date().toISOString();
+          this.save();
+          return { ok: true, status: 'rendered', reason: `云端直出四格完成（${res.model}）`, comic };
+        }
+
+        const errors: string[] = [];
+        for (let i = 0; i < comic.panels.length; i += 1) {
+          const p = comic.panels[i]!;
+          if (effectiveResume && p.status === 'rendered' && p.image_file && this.resolveMediaPath(p.image_file) && existsSync(this.resolveMediaPath(p.image_file)!)) {
+            continue;
+          }
+          const res = await this.renderSingleComicPanel(comic, i);
+          if (res.ok) {
+            p.image_file = res.file;
+            p.status = 'rendered';
+            p.backend = res.info;
+            p.error = '';
+            if (qToken && !committed) {
+              commitQuota(studio, today, 'comic', qToken, comic.comic_id);
+              committed = true;
+              comic.quota_charged = true;
+            }
+          } else {
+            p.status = 'failed';
+            p.error = res.info;
+            errors.push(`第${i + 1}格: ${res.info}`);
+          }
+          this.save();
+        }
+        const doneCnt = comic.panels.filter((x) => x.status === 'rendered' && x.image_file).length;
+        comic.status = doneCnt === 4 ? 'rendered' : (doneCnt > 0 ? 'partial' : 'failed');
+        comic.updated_at = new Date().toISOString();
+        this.save();
+        if (doneCnt === 4) return { ok: true, status: 'rendered', reason: '四格漫画绘制完成，可直接排版导出高清 PNG', comic };
+        if (doneCnt > 0) return { ok: false, status: 'partial', reason: `已完成 ${doneCnt}/4 格，可断点续画：${errors.join('；')}`, comic };
+        return { ok: false, status: 'render_failed', reason: errors.join('；') || '四格漫画绘制失败', comic };
+      } finally {
+        if (qToken && !committed) releaseQuota(studio, today, 'comic', qToken);
+      }
+    }
+
+    throw new Error(`未知漫画操作：${action}`);
+  }
+
+  async runStarpostAction(action: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; reason: string; post?: unknown }> {
+    const list = (this.state.starpostBoard ??= []);
+    const today = dateStrInTz(new Date(), this.timezone);
+    const nowIso = new Date().toISOString();
+    const petName = this.getCfg().characterName || '小伴';
+
+    if (action === 'post') {
+      const text = String(payload.content ?? '').trim();
+      const rawComic = payload.comic_ref && typeof payload.comic_ref === 'object' ? (payload.comic_ref as Record<string, unknown>) : null;
+      const comicRef = rawComic && rawComic.comic_id
+        ? { comic_id: String(rawComic.comic_id).slice(0, 64), title: String(rawComic.title || '四格回忆漫画').slice(0, 40), file: String(rawComic.file || '').slice(0, 96) }
+        : null;
+      if (!text && !comicRef) throw new Error('写点什么再封口投递吧');
+      if (text.length > 1500) throw new Error('单条树洞便签最多 1500 字');
+      const rawTag = String(payload.mood_tag ?? '碎碎念').trim();
+      const moodTag = (STARPOST_MOOD_TAGS as readonly string[]).includes(rawTag) ? rawTag : '碎碎念';
+      const unlockDate = String(payload.unlock_date ?? '').trim().slice(0, 10);
+      if (unlockDate) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(unlockDate)) throw new Error('未来拆封日期格式无效');
+        if (unlockDate <= today) throw new Error('未来信件的拆封日期须晚于今天');
+      }
+      const lampMode = Boolean(payload.lamp_mode) || moodTag === '有点累' || moodTag === '悄悄话';
+      const allowIdle = payload.allow_idle_check !== false && moodTag !== '悄悄话';
+      const post: StarpostPost = {
+        post_id: nextUid('sp'),
+        content: text || `贴了一篇四格回忆漫画《${comicRef?.title || '小剧场'}》~`,
+        mood_tag: moodTag,
+        lamp_mode: lampMode,
+        allow_idle_check: allowIdle,
+        status_note: allowIdle ? '已收到，伙伴空闲时会来看看' : (lampMode ? '已收到，今晚为你留灯（不打扰）' : '已收到，只留给自己'),
+        unlock_date: unlockDate,
+        unsealed: false,
+        pinned: false,
+        saved_to_memory: false,
+        comic_ref: comicRef,
+        replies: [],
+        created_at: nowIso,
+        updated_at: nowIso,
+      };
+      list.unshift(post);
+      this.state.starpostBoard = list.slice(0, 200);
+      this.save();
+      return { ok: true, reason: unlockDate ? `已火漆封存，将于 ${unlockDate} 拆封` : (allowIdle ? '已投递，伙伴空闲时会自己来看看并留一句话~' : '已收进星邮信箱，为你留着灯'), post: serializeStarpost(post, today) };
+    }
+
+    const postId = String(payload.post_id ?? '').trim();
+    const post = list.find((p) => p.post_id === postId);
+    if (!post) throw new Error('未找到这条星邮便签');
+
+    if (action === 'pin') {
+      post.pinned = !post.pinned;
+      post.updated_at = nowIso;
+      this.save();
+      return { ok: true, reason: post.pinned ? '已置顶' : '已取消置顶', post: serializeStarpost(post, today) };
+    }
+    if (action === 'delete') {
+      this.state.starpostBoard = list.filter((p) => p.post_id !== postId);
+      this.save();
+      return { ok: true, reason: '已删除便签' };
+    }
+    if (action === 'unseal') {
+      if (post.unlock_date && today < post.unlock_date) throw new Error(`这封未来信件要到 ${post.unlock_date} 才能拆封哦`);
+      post.unsealed = true;
+      post.updated_at = nowIso;
+      this.save();
+      return { ok: true, reason: '未来信件已拆封', post: serializeStarpost(post, today) };
+    }
+    if (action === 'owner_reply') {
+      if (isPostSealed(post, today)) throw new Error('火漆封存中的信件暂不可追加');
+      const replyText = String(payload.text ?? '').trim();
+      if (!replyText) throw new Error('补充内容不能为空');
+      post.replies.push({ reply_id: nextUid('spr'), speaker: 'owner', speaker_name: '我', text: replyText.slice(0, 600), sticker: '', at: nowIso });
+      post.updated_at = nowIso;
+      this.save();
+      return { ok: true, reason: '已补记', post: serializeStarpost(post, today) };
+    }
+    if (action === 'save_memory') {
+      if (isPostSealed(post, today)) throw new Error('未到拆封日期的信件不会写入记忆');
+      if (!post.saved_to_memory) {
+        this.state.memories.unshift({
+          id: nextUid('mem_sp'),
+          category: 'relation',
+          poi_name: '星邮树洞',
+          summary: `主人在星邮树洞里和我分享了心事：「${post.content.slice(0, 80)}」`,
+          at: nowIso,
+        });
+        this.state.memories = this.state.memories.slice(0, 40);
+        post.saved_to_memory = true;
+        post.updated_at = nowIso;
+        this.save();
+      }
+      return { ok: true, reason: '已悄悄记进本地长期记忆', post: serializeStarpost(post, today) };
+    }
+    if (action === 'invite_reply') {
+      if (isPostSealed(post, today)) throw new Error('这封未来信件还没到拆封日期');
+      const speakerId = String(payload.speaker_id || 'self').trim() || 'self';
+      const speakerName = String(payload.speaker_name || petName).trim().slice(0, 24) || petName;
+      const petReplies = post.replies.filter((r) => r.speaker !== 'owner');
+      if (petReplies.some((r) => r.speaker === speakerId)) throw new Error(`${speakerName} 已经回复过这条便签啦`);
+      if (petReplies.length >= 2) throw new Error('每条树洞最多邀请 2 位伙伴回应，留点安静空间吧');
+      const prior = petReplies[petReplies.length - 1] ?? null;
+      const fb = buildFallbackStarpostReply(speakerName, post.content, post.mood_tag, post.comic_ref, prior);
+      post.replies.push({ reply_id: nextUid('spr'), speaker: speakerId, speaker_name: speakerName, text: fb.text, sticker: fb.sticker, at: nowIso });
+      post.status_note = `${speakerName} 认真读完并回信了`;
+      post.updated_at = nowIso;
+      this.save();
+      return { ok: true, reason: `${speakerName} 已经回信啦`, post: serializeStarpost(post, today) };
+    }
+    throw new Error(`未知星邮操作：${action}`);
+  }
+
+  checkStarpostOnIdle(now = new Date()): boolean {
+    if (this.getSleepState(now).is_sleeping) return false;
+    const list = this.state.starpostBoard ?? [];
+    if (!list.length) return false;
+    const today = dateStrInTz(now, this.timezone);
+    const petName = this.getCfg().characterName || '小伴';
+    // At most 1 autonomous idle reply per day
+    if (list.some((p) => p.replies.some((r) => r.speaker === 'self' && String(r.at || '').slice(0, 10) === today))) {
+      return false;
+    }
+    const target = list.find((p) =>
+      p.allow_idle_check !== false
+      && !isPostSealed(p, today)
+      && p.replies.filter((r) => r.speaker !== 'owner').length < 2
+      && !p.replies.some((r) => r.speaker === 'self'),
+    );
+    if (!target) return false;
+    const prior = target.replies.filter((r) => r.speaker !== 'owner').at(-1) ?? null;
+    const fb = buildFallbackStarpostReply(petName, target.content, target.mood_tag, target.comic_ref, prior);
+    target.replies.push({
+      reply_id: nextUid('spr'),
+      speaker: 'self',
+      speaker_name: petName,
+      text: fb.text.slice(0, 80),
+      sticker: fb.sticker,
+      at: now.toISOString(),
+    });
+    target.status_note = `${petName} 空闲时路过留了一句话`;
+    target.updated_at = now.toISOString();
+    this.save();
+    return true;
   }
 
   private ensureDigitalV5(): DigitalV5State {
@@ -3081,10 +3746,29 @@ export class CityLifeEngine {
       nowIsoSnap,
       this.sharedPeers.filter((p) => p.online).map((p) => p.characterName).filter(Boolean),
     );
+    const holidayOffSnap = this.state.festivals.enabled && this.state.festivals.builtins && this.state.festivals.holidayDayOff !== false
+      ? festival.statutoryHolidayFor(today)
+      : null;
     return {
       is_sleeping: sleepState.is_sleeping,
       sleep_state: sleepState,
+      statutory_holiday: holidayOffSnap,
       digital_v5: digitalV5Snap,
+      image_studio: {
+        candidates: this.listComicCandidates(12),
+        comics: (this.state.imageStudio?.comics ?? []).slice(0, 30),
+        weeklyQuota: clampQuota(cfg.weeklyComicQuota, 2, 7),
+        dailyQuota: clampQuota(cfg.dailyImageQuota, 2, 6),
+      },
+      starpost_board: {
+        today,
+        mood_tags: [...STARPOST_MOOD_TAGS],
+        due_capsules: (this.state.starpostBoard ?? []).filter((p) => p.unlock_date && !p.unsealed && today >= p.unlock_date).length,
+        posts: [...(this.state.starpostBoard ?? [])]
+          .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)))
+          .slice(0, 60)
+          .map((p) => serializeStarpost(p, today)),
+      },
       dailyLife: { road,mastery:streets.mastery(livingState.streets),streetLog:livingState.streets?.log||[],shops:livingState.streets?.shops||[],trait:livingState.characterTrait||'',...lifeView(livingState, livingContext), computer: computerView(livingState) },
       partners: partnerView(livingState, livingContext),
       lifeNote: this.dailyLifeHint(livingContext.now),
@@ -3132,6 +3816,15 @@ export class CityLifeEngine {
         imageWindowEnd: cfg.imageWindowEnd,
         comfyUrl: cfg.comfyUrl,
         checkpointName: cfg.checkpointName,
+        imageBackend: cfg.imageBackend === 'cloud' ? 'cloud' : 'comfy',
+        cloudImageApiBase: cfg.cloudImageApiBase ?? '',
+        hasCloudImageKey: Boolean(String(cfg.cloudImageApiKey ?? '').trim()),
+        cloudImageModel: cfg.cloudImageModel ?? 'gpt-image-1',
+        cloudImageSize: cfg.cloudImageSize ?? '1024x1024',
+        cloudImageUseRef: cfg.cloudImageUseRef === true,
+        dailyImageQuota: clampQuota(cfg.dailyImageQuota, 2, 6),
+        weeklyComicQuota: clampQuota(cfg.weeklyComicQuota, 2, 7),
+        enableCompositionDiversity: cfg.enableCompositionDiversity !== false,
         engineUrl: cfg.engineUrl,
         prepareImagesWithPlan: this.state.prepareImagesWithPlan,
       },

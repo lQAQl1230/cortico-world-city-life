@@ -55,7 +55,9 @@ export class CityLifeWorld implements World {
     const mems = foldRelations(snap.memories as Array<{ category: string; summary: string; date: string }>, true).slice(0, 4);
     const peers = (snap.sharedPeers as SharedPeer[]).filter((peer) => peer.online);
     const sleep = snap.sleep_state as { is_sleeping?: boolean; label?: string; wake_at?: string } | undefined;
+    const holiday = snap.statutory_holiday as { label?: string } | null | undefined;
     const sleepTag = sleep?.is_sleeping ? `【${sleep.label || '正在睡觉'}，预计 ${sleep.wake_at || '08:00'} 醒来】` : '';
+    const holidayTag = holiday?.label ? `（今日 ${holiday.label} 法定放假，不用上班）` : '';
     return {
       'citylife.city': `${w.city}（称呼：${this.opts.cfg.characterName || '小伴'}）`,
       'citylife.weather': `${w.condition} ${w.temp_c}°C（${w.temp_min_c}~${w.temp_max_c}°C）`,
@@ -66,7 +68,7 @@ export class CityLifeWorld implements World {
         ? `${nxt.start_at.slice(11, 16)} @ ${nxt.poi_name}：${nxt.activity}`
         : '暂无后续安排',
       'citylife.wallet': `余额 ¥${wallet.balance.toFixed(2)}；待送礼物：${wallet.gifts.filter((g) => !g.delivered).map((g) => g.name).join('、') || '无'}`,
-      'citylife.career': `${career.job.name}；梦想：${career.dream.name}（等级 ${career.dreamTier}）；贷款 ¥${bank.debt.toFixed(2)}`,
+      'citylife.career': `${career.job.name}${holidayTag}；梦想：${career.dream.name}（等级 ${career.dreamTier}）；贷款 ¥${bank.debt.toFixed(2)}`,
       'citylife.memories': mems.length ? mems.map((m) => `- [${m.category}] ${m.summary}`).join('\n') : '暂无记录。',
       'citylife.peers': peers.map((peer) =>
         `- ${peer.characterName} @ ${peer.currentPoi.name}：${peer.currentActivity}`,
@@ -342,6 +344,50 @@ export class CityLifeWorld implements World {
           cfgPatch.comfyUrl = rawUrl || 'http://127.0.0.1:8188';
         }
         if (typeof patch.checkpointName === 'string') cfgPatch.checkpointName = patch.checkpointName.trim();
+        if (patch.imageBackend === 'comfy' || patch.imageBackend === 'cloud') cfgPatch.imageBackend = patch.imageBackend;
+        if (typeof patch.cloudImageApiBase === 'string') {
+          const base = patch.cloudImageApiBase.trim();
+          if (base) {
+            let parsedBase: URL;
+            try {
+              parsedBase = new URL(base);
+            } catch {
+              throw new Error('云端生图 API 地址格式无效');
+            }
+            if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') {
+              throw new Error('云端生图 API 地址必须以 http:// 或 https:// 开头');
+            }
+            if (parsedBase.username || parsedBase.password || parsedBase.search) {
+              throw new Error('云端生图 API 地址不允许包含凭据或查询参数');
+            }
+          }
+          cfgPatch.cloudImageApiBase = base;
+          const prevBase = String(this.opts.cfg.cloudImageApiBase ?? '').trim();
+          if (base !== prevBase && !(typeof patch.cloudImageApiKey === 'string' && patch.cloudImageApiKey.trim())) {
+            cfgPatch.cloudImageApiKey = '';
+          }
+        }
+        if (typeof patch.cloudImageApiKey === 'string') {
+          const k = patch.cloudImageApiKey.trim();
+          if (k === '__CLEAR__') cfgPatch.cloudImageApiKey = '';
+          else if (k) cfgPatch.cloudImageApiKey = k;
+        }
+        if (typeof patch.cloudImageModel === 'string' && patch.cloudImageModel.trim()) {
+          cfgPatch.cloudImageModel = patch.cloudImageModel.trim().slice(0, 80);
+        }
+        if (typeof patch.cloudImageSize === 'string' && /^\d{3,4}x\d{3,4}$/i.test(patch.cloudImageSize.trim())) {
+          cfgPatch.cloudImageSize = patch.cloudImageSize.trim();
+        }
+        if (typeof patch.cloudImageUseRef === 'boolean') cfgPatch.cloudImageUseRef = patch.cloudImageUseRef;
+        if (typeof patch.dailyImageQuota === 'number' && Number.isFinite(patch.dailyImageQuota)) {
+          cfgPatch.dailyImageQuota = Math.max(0, Math.min(6, Math.floor(patch.dailyImageQuota)));
+        }
+        if (typeof patch.weeklyComicQuota === 'number' && Number.isFinite(patch.weeklyComicQuota)) {
+          cfgPatch.weeklyComicQuota = Math.max(0, Math.min(7, Math.floor(patch.weeklyComicQuota)));
+        }
+        if (typeof patch.enableCompositionDiversity === 'boolean') {
+          cfgPatch.enableCompositionDiversity = patch.enableCompositionDiversity;
+        }
         if (typeof patch.enableAiAutonomy === 'boolean') cfgPatch.enableAiAutonomy = patch.enableAiAutonomy;
         if (typeof patch.emotionEngineUrl === 'string') {
           const url = patch.emotionEngineUrl.trim();
@@ -383,6 +429,16 @@ export class CityLifeWorld implements World {
         const payload = (args[0] ?? {}) as { action?: string; payload?: Record<string, unknown> };
         const res = await this.engine.runDigitalV5(String(payload.action ?? ''), payload.payload ?? {});
         return { ok: true, ...res, state: this.engine.getStateSnapshot() };
+      }
+      case 'comicAction': {
+        const payload = (args[0] ?? {}) as Record<string, unknown>;
+        const res = await this.engine.runComicAction(String(payload.action ?? ''), payload);
+        return { ...res, state: this.engine.getStateSnapshot() };
+      }
+      case 'starpostAction': {
+        const payload = (args[0] ?? {}) as Record<string, unknown>;
+        const res = await this.engine.runStarpostAction(String(payload.action ?? ''), payload);
+        return { ...res, state: this.engine.getStateSnapshot() };
       }
       default:
         throw new Error(`未知接口方法：${method}`);

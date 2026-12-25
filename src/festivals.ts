@@ -7,7 +7,15 @@ export interface FestivalEvent {
   name:string;
   hint:string;
 }
-export interface FestivalSettings { enabled:boolean; builtins:boolean; events:FestivalEvent[] }
+export interface FestivalSettings { enabled:boolean; builtins:boolean; holidayDayOff?:boolean; events:FestivalEvent[] }
+export interface StatutoryHoliday {
+  name: string;
+  start: string;
+  end: string;
+  day_index: number;
+  total_days: number;
+  label: string;
+}
 const fixed:Record<string,string> = {"01-01": "元旦", "02-14": "情人节", "05-01": "劳动节", "06-01": "儿童节", "09-10": "教师节", "10-01": "国庆节", "12-24": "平安夜", "12-25": "圣诞节", "12-31": "跨年灯会"};
 // Generated from .NET ChineseLunisolarCalendar, skipping leap months; same data as AstrBot.
 const lunarNames = ["春节", "元宵节", "端午节", "七夕", "中秋节", "重阳节"];
@@ -129,6 +137,51 @@ export function presetFor(day:string):string {
   return names.join('、');
 }
 
+function addDaysIso(ymd: string, delta: number): string {
+  const dt = new Date(ymd + 'T00:00:00Z');
+  dt.setUTCDate(dt.getUTCDate() + delta);
+  return dt.toISOString().slice(0, 10);
+}
+
+function diffDaysIso(a: string, b: string): number {
+  return Math.round((Date.parse(b + 'T00:00:00Z') - Date.parse(a + 'T00:00:00Z')) / 86400_000);
+}
+
+/** 中国法定节假日正常放假周期（元旦/春节/清明/劳动/端午/中秋/国庆），2000–2099 全覆盖。 */
+export function statutoryHolidayFor(day: string): StatutoryHoliday | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const y = day.slice(0, 4);
+  const ranges: Array<[string, string, string]> = [
+    ['元旦假期', `${y}-01-01`, `${y}-01-03`],
+    ['清明假期', `${y}-04-04`, `${y}-04-06`],
+    ['劳动节假期', `${y}-05-01`, `${y}-05-05`],
+    ['国庆假期', `${y}-10-01`, `${y}-10-07`],
+  ];
+  const days = (lunarDays[y] ?? '').split(' ').filter(Boolean);
+  if (days.length >= 5) {
+    const cny = `${y}-${days[0].slice(0, 2)}-${days[0].slice(2, 4)}`;
+    const duanwu = `${y}-${days[2].slice(0, 2)}-${days[2].slice(2, 4)}`;
+    const zhongqiu = `${y}-${days[4].slice(0, 2)}-${days[4].slice(2, 4)}`;
+    ranges.push(
+      ['春节假期', addDaysIso(cny, -1), addDaysIso(cny, 6)],
+      ['端午假期', duanwu, addDaysIso(duanwu, 2)],
+      ['中秋假期', zhongqiu, addDaysIso(zhongqiu, 2)],
+    );
+  }
+  const hits = ranges.filter(([, start, end]) => day >= start && day <= end);
+  if (!hits.length) return null;
+  const name = [...new Set(hits.map((h) => h[0]))].join('、');
+  const start = hits.map((h) => h[1]).sort()[0];
+  const end = hits.map((h) => h[2]).sort().at(-1)!;
+  const total = diffDaysIso(start, end) + 1;
+  const idx = diffDaysIso(start, day) + 1;
+  return { name, start, end, day_index: idx, total_days: total, label: `${name}（第 ${idx}/${total} 天）` };
+}
+
+export function isStatutoryHoliday(day: string): boolean {
+  return statutoryHolidayFor(day) !== null;
+}
+
 export function validateCalendar(value:unknown):FestivalSettings {
   const v=value as Partial<FestivalSettings>;
   if(typeof v?.enabled!=='boolean'||typeof v.builtins!=='boolean'||!Array.isArray(v.events)||v.events.length>64)
@@ -149,7 +202,11 @@ export function validateCalendar(value:unknown):FestivalSettings {
     seen.add(key);
     return {date,kind:item.kind,name,hint:hint.trim()};
   });
-  return {enabled:v.enabled,builtins:v.builtins,events};
+  if(v.holidayDayOff!==undefined && typeof v.holidayDayOff!=='boolean')
+    throw Error('请核对开关，节日或生日最多共 64 个。');
+  return v.holidayDayOff===undefined
+    ? {enabled:v.enabled,builtins:v.builtins,events}
+    : {enabled:v.enabled,builtins:v.builtins,holidayDayOff:v.holidayDayOff,events};
 }
 
 // A malformed optional calendar must never cause other saved city data to reset.

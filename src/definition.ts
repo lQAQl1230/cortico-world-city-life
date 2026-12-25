@@ -66,8 +66,11 @@ export const CITY_LIFE: WorldDefinition<CityLifeConfigSection> = {
       throw new Error(`城市生活数据目录不可写：${ctx.dataDir}（${detail}）`);
     }
     if (!String(ctx.cfg.cityName ?? '').trim()) throw new Error('城市名称不能为空');
-    if (ctx.cfg.enableComfy && !/^https?:\/\//i.test(String(ctx.cfg.comfyUrl ?? ''))) {
+    if (ctx.cfg.enableComfy && ctx.cfg.imageBackend !== 'cloud' && !/^https?:\/\//i.test(String(ctx.cfg.comfyUrl ?? ''))) {
       throw new Error('ComfyUI 地址必须以 http:// 或 https:// 开头');
+    }
+    if (ctx.cfg.enableComfy && ctx.cfg.imageBackend === 'cloud' && String(ctx.cfg.cloudImageApiBase ?? '').trim() && !/^https?:\/\//i.test(String(ctx.cfg.cloudImageApiBase ?? '').trim())) {
+      throw new Error('云端生图 API 地址必须以 http:// 或 https:// 开头');
     }
   },
   create: (ctx) => new CityLifeWorld({
