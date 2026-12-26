@@ -18,7 +18,19 @@ try {
   page.on('pageerror',error => { errors.push(error.message); console.error(error.message); });
   page.on('dialog',d => d.accept());
   page.setDefaultTimeout(4500);
-  await page.exposeFunction('rpc',(method,args = []) => ui.invoke('console',method,args));
+  await page.exposeFunction('rpc',async (method,args = []) => {
+    const result=await ui.invoke('console',method,args);
+    if(method==='phoneStatus') {
+      // Exercise the two bubble directions without creating a shared profile.
+      const box=result.pocket, at=Date.now();
+      box.names={guest:'小雨'};
+      box.messages=[
+        {id:'reply',sender:box.self,to:'guest',at,read:true,text:'好呀，一起去吧'},
+        {id:'hello',sender:'guest',to:box.self,at:at-1000,read:true,text:'去海边吗？'},
+      ];
+    }
+    return result;
+  });
   await page.route('**/*',route => route.abort());
   await page.route('https://city.test/**',route => {
     const path = new URL(route.request().url()).pathname;
@@ -48,6 +60,97 @@ try {
       .filter(e => e.scrollWidth > e.clientWidth + 1).map(e => e.className)),[]);
     await page.setViewportSize({ width:1100,height:900 });
   };
+  await ui.invoke('console','updateEconomy',[{amount:10000}]);
+  const clickButton=(root,name)=>root.getByRole('button',{name,exact:true}).click();
+  const device=async (key,ratio)=>{
+    const value=await page.locator('#'+key+'-display').evaluate(n=>n.offsetWidth/n.offsetHeight);
+    assert.ok(Math.abs(value-ratio)<.01,key+' ratio '+value);
+  };
+  const wall=async (key,target)=>{
+    const file=page.locator('#'+key+'-wallpaper-input');
+    await file.setInputFiles({name:'paper.png',mimeType:'image/png',buffer:readFileSync(new URL('../assets/icon.png',import.meta.url))});
+    await page.locator(target+'.custom-wall').waitFor();
+    await page.locator('#'+key+'-wallpaper-reset').click();
+    await page.locator(target+'.custom-wall').waitFor({state:'detached'});
+  };
+  await clickButton(page.locator('.cl-primary'),'设置');
+  assert.ok(await page.locator('#cl-tab-settings').isVisible());
+  await clickButton(page.locator('.cl-primary'),'数字世界');
+  await page.locator('#ph-apps [data-open=settings]').click();
+  await wall('phone','.ph-shell');
+  await page.locator('#ph-dock [data-open=home]').click();
+  await page.locator('#ph-apps [data-open=chat]').click();
+  await page.locator('#qq-search').fill('海边');
+  await page.locator('.qq-contact').click();
+  await page.locator('.qq-stream article.mine').waitFor();
+  assert.equal(await page.locator('.qq-stream article').count(),2);
+  await page.locator('#cl-inbox>button').click();
+  await page.locator('#qq-settings').click();
+  await page.locator('#qq-drawer').waitFor();
+  await tab('computer');
+  await device('pc',16/9);
+  await wall('pc','#pc-display');
+  await open('tv');
+  const tv=page.locator('#tv-display');
+  const tvTab=async key=>tv.locator('[data-tv='+key+']').click();
+  const tvAction=async name=>{
+    await clickButton(tv,name);
+    await page.waitForFunction(()=>!document.querySelector('#tv-display').inert);
+  };
+  await tv.locator('.tv-poster').first().waitFor();
+  await device('tv',21/9);
+  assert.equal(await tv.locator('.tv-poster').count(),6);
+  await tvAction('让伙伴自己选片');
+  await tvTab('history');
+  await tv.getByText(/轨道|第七次日出/).first().waitFor();
+  await tvTab('settings');
+  await wall('tv','#tv-display');
+  await tvAction('落日');
+  await tvTab('consoles');
+  assert.equal(await tv.locator('.tv-grid article').count(),8);
+  for(const key of ['ps','xbox','ns']) {
+    await tv.locator('[data-platform='+key+']').click();
+    assert.equal(await tv.locator('.tv-grid article').count(),8);
+  }
+  await clickButton(tv.locator('.tv-card').first(),'♡ 加入愿望单');
+  await tv.locator('.tv-card').first().getByText('♥ 移出愿望单').waitFor();
+  await tvTab('wishlist');
+  await tvAction('购买 ¥2,199');
+  await tvTab('consoles');
+  await tvAction('购买 ¥429');
+  await tvAction('单人游玩');
+  assert.equal((await ui.invoke('console','tvSnapshot',[])).play_history[0].mode,'solo');
+  await tvTab('import');
+  // A short silent, in-memory video exercises actual decoding, with external requests blocked.
+  // 3 solid teal frames, 64x64, VP9/WebM.
+  const clip=Buffer.from(
+    'GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwH/////////EU2bdKtNu4tTq4QVSalmU6yBoU27i1OrhBZU'+
+    'rmtTrIHNTbuMU6uEElTDZ1OsggEa7AEAAAAAAABoAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'+
+    'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmpyrXsYMPQkBNgI1M'+
+    'YXZmNjIuMTIuMTAyV0GNTGF2ZjYyLjEyLjEwMhZUrmvIrgEAAAAAAAA/14EBc8WI8VQlowgb/7KcgQAitZyDdW5kiIEAhoVWX1ZQ'+
+    'OYOBASPjg4QF9eEA4JCwgUC6gUCagQJVsIRVuYEBElTDZ9xzc6BjwIBnyJpFo4dFTkNPREVSRIeNTGF2ZjYyLjEyLjEwMnNztmPA'+
+    'i2PFiPFUJaMIG/+yZ8ilRaOHRU5DT0RFUkSHmExhdmM2Mi4yOC4xMDEgbGlidnB4LXZwOR9DtnXc54EAo62BAACAgkmDQgAD8AP2'+
+    'ADgkHBhKAAAwYAAAfKn//8VRn//gZB///y5GWDJSiACjk4EAZACGAECSnABQAAADIAAAVHCjk4EAyACGAECSnABO4AADIAAAVHA=','base64');
+  await tv.getByLabel('本地视频').setInputFiles({name:'local.webm',mimeType:'video/webm',buffer:clip});
+  await tv.getByLabel('电影名称').fill('<img src=x> 本地测试');
+  await tvAction('加入共享片库');
+  assert.equal(await tv.locator('.tv-poster img').count(),0);
+  await tvAction('本地播放');
+  await tv.locator('video').evaluate(v=>v.play());
+  await page.waitForFunction(()=>document.querySelector('#tv-display video')?.videoWidth>0);
+  await tvAction('关闭播放器');
+  await tvAction('移除');
+  assert.equal(await tv.locator('.tv-poster').count(),6);
+  await page.setViewportSize({width:350,height:790});
+  for(const key of ['movies','consoles','settings','import']){
+    await tvTab(key);
+    assert.ok(await tv.locator('.tv-pane').evaluate(n=>n.scrollWidth<=n.clientWidth+1),key+' overflow');
+  }
+  await page.setViewportSize({width:1100,height:900});
+  await tvAction('同城放映 ↗');
+  await page.locator('#pv-lobby').waitFor();
+  console.log('TV, full-price checkout, local video decoding, wallpapers, navigation and narrow layouts passed');
+
   await tab('computer');
   await open('tavern');
   await tav.locator('.play-pick').first().waitFor();

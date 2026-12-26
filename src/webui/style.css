@@ -605,15 +605,13 @@
 }
 
 #cl-tab-phone [hidden],#pc-display [hidden]{display:none!important}
-#cl-devices,#pc-bar,#ph-dock,#ph-apps,#pc-tiles{display:flex;gap:5px;justify-content:center;align-items:center}
-#cl-devices{margin:0 auto 12px;flex-wrap:wrap}
-#cl-tab-phone #cl-devices button{padding:7px 10px;font-size:13px;margin:0}
+#pc-bar,#ph-dock,#ph-apps,#pc-tiles{display:flex;gap:5px;justify-content:center;align-items:center}
 #cl-tab-phone .ph-shell,#pc-display{box-sizing:border-box;max-width:100%;margin:auto;box-shadow:0 12px 36px #12273929;color:#edf6ff;background:linear-gradient(150deg,#263f68,#14223c 80%);border:9px solid #0b1424;border-radius:30px;padding:12px;overflow-wrap:anywhere}
 #cl-tab-phone .ph-shell{width:412px;height:clamp(672px,80vh,812px);display:flex;flex-direction:column;gap:8px}
 #cl-tab-phone .ph-shell header label{padding:6px 10px;font-size:12px}
 #cl-tab-phone .ph-shell h2{font-size:20px;margin:0}
 .cl-sky{display:block;width:100%;height:125px;border-radius:16px;background:linear-gradient(130deg,#2a5384,#6665a1,#dfa59e)}
-.ph-shell:not([data-screen=home],[data-screen=tv]) .cl-sky,#pc-display:not([data-app=desktop]) .cl-sky{display:none}
+.ph-shell:not([data-screen=home]) .cl-sky{display:none}
 #ph-window{flex:1;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#587391 transparent}
 #cl-tab-phone #ph-window .ph-grid{display:block}
 #cl-tab-phone #ph-window label{flex-wrap:wrap;margin-block:6px}
@@ -631,13 +629,6 @@
 #cl-tab-phone #ph-dock button[aria-pressed=true],#pc-display #pc-bar button[aria-pressed=true]{background:#60cef8;color:#081b32}
 #cl-tab-phone .ph-shell footer{font-size:12px;gap:4px;margin:0;flex-wrap:nowrap}
 #cl-tab-phone .ph-shell footer p{margin:0;font-size:11px}
-#cl-tab-phone .ph-shell[data-screen=tv],#pc-display{width:min(100%,1080px);height:auto;min-height:0;border-radius:18px;background:#102439;padding:clamp(10px,2vw,20px)}
-#cl-tab-phone .ph-shell[data-screen=tv] .cl-sky,#pc-display .cl-sky{height:clamp(120px,17vw,215px)}
-#cl-tab-phone .ph-shell[data-screen=tv] #ph-window{flex:auto;overflow:visible}
-#cl-tab-phone .ph-shell[data-screen=tv] #ph-dock{max-width:440px;width:100%;margin:auto;box-sizing:border-box}
-#pc-display #pc-tiles{grid-template-columns:repeat(auto-fit,minmax(86px,1fr));margin:20px auto;gap:10px}
-#pc-display #pc-tiles button{background:#1b344f;padding:12px 0}
-#pc-display #pc-tiles button:hover{background:#2d5374}
 #pc-display .cl-card{background:#182f46;color:#eef6ff;border-color:#36506d;margin:8px 0}
 #pc-display :is(.cl-muted,h2,strong,label){color:#d9edff}
 #pc-display #pc-bar{margin-top:14px;position:sticky;bottom:0;z-index:1}
@@ -789,3 +780,122 @@
   :is(.tavern-app,.trpg-app) .play-card { padding:9px }
   :is(.tavern-app,.trpg-app) > .play-row h3 { width:100% }
 }
+
+/* City Life 5.3 · primary navigation */
+.cl-primary{display:flex;gap:4px;padding:6px 10px;background:#eff5ef}
+.cl-primary button{flex:1;border:0;background:none;color:#45604e;padding:9px 2px;border-radius:9px;font:600 14px system-ui;cursor:pointer}
+.cl-primary button[aria-pressed=true]{background:#345d4d;color:white}
+.cl-primary button:hover{box-shadow:inset 0 0 0 1px #8aab98}
+.cl-tabs button[hidden],.tv-glass [hidden],.device-wall [hidden]{display:none!important}
+.device-wall,.mac-menu,.tv-head,.tv-row,.qq-top{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.device-wall small:empty{display:none}
+.device-wall button,.tv-glass button{background:#ffffff15;color:#f5faff;border:1px solid #ffffff30;border-radius:9px;font:inherit;cursor:pointer;padding:6px 11px}
+.device-wall button:disabled,.tv-glass button:disabled{opacity:.5;cursor:default}
+.device-wall button:hover:not(:disabled),.tv-glass button:hover:not(:disabled){box-shadow:0 0 0 2px #92eaf5}
+#cl-tab-phone .ph-shell[data-screen=home].custom-wall{background:linear-gradient(#101b3655,#101b3680),var(--device-wall) center/cover}
+#cl-tab-phone .custom-wall .cl-sky{visibility:hidden}
+#cl-tab-phone .ph-shell[data-screen=chat]{background:#101318}
+#cl-tab-phone .ph-shell[data-screen=chat] footer{display:none}
+#cl-tab-phone .qq-shell{color:#f1f3f9;background:#151922;padding:12px;border-radius:18px}
+.qq-top{justify-content:space-between}
+#cl-tab-phone #qq-search{appearance:auto;width:100%;height:36px;border-radius:10px;margin:10px 0;background:#252b36;padding:8px;color:white;cursor:text}
+#cl-tab-phone button.qq-contact{display:grid;width:100%;grid-template-columns:42px minmax(0,1fr) auto;gap:2px 10px;text-align:left;border-radius:0;margin:0;background:none;border-bottom:1px solid #ffffff12;padding:12px 2px}
+#cl-tab-phone .qq-contact span{grid-row:1/3;border-radius:50%;background:linear-gradient(135deg,#7bdce0,#435dd0);display:grid;place-items:center;font-size:18px;aspect-ratio:1}
+#cl-tab-phone .qq-contact small{grid-row:2;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#a5adbe}
+.qq-contact b{font:12px system-ui;color:#b3bece}
+.qq-contact .unread{background:#e75069;color:white;padding:3px 7px;border-radius:20px}
+.qq-stream{max-height:370px;overflow:auto;padding:6px;scrollbar-width:thin}
+#cl-tab-phone .qq-stream article{width:fit-content;max-width:88%;margin:10px 0;background:#29313e;border:0;border-radius:4px 15px 15px;padding:10px 13px}
+#cl-tab-phone .qq-stream article.mine{margin-left:auto;background:#245db4;border-radius:15px 4px 15px 15px}
+#cl-tab-phone .qq-stream article p{white-space:pre-wrap;margin:3px 0}
+#cl-tab-phone .qq-stream article :is(small,button){font-size:11px;color:#d0dff3}
+
+/* A translucent menu and dock surround the desktop and its scrollable app area. */
+#pc-display{display:flex;flex-direction:column;width:min(100%,1280px);aspect-ratio:16/9;min-height:340px;overflow:auto;border-radius:20px;padding:0;scrollbar-width:thin;
+  background:var(--device-wall,radial-gradient(ellipse at 78% 115%,#221657 0 39%,transparent 39.4%),radial-gradient(ellipse at 10% 115%,#1e628a 0 40%,transparent 40.4%),radial-gradient(ellipse at 95% 110%,#694897 0 55%,transparent 55.4%),linear-gradient(145deg,#246e98,#dd91a4 50%,#ffbf88)) center/cover}
+#pc-display>*{flex-shrink:0}
+#pc-display>[data-panel]{margin:10px}
+#pc-display .mac-menu{position:sticky;top:0;z-index:2;background:#101d38aa;backdrop-filter:blur(24px);padding:6px 14px;font-size:12px}
+.mac-menu strong{margin-right:auto}
+.mac-menu i{display:inline-block;width:10px;height:10px;background:#ff675f;border-radius:50%;box-shadow:15px 0 #ffca48,30px 0 #4bd36e;margin-right:38px}
+#pc-display #pc-tiles{grid-template-columns:repeat(4,minmax(0,1fr));margin:auto;width:min(92%,620px);gap:8px}
+#pc-display #pc-tiles button{background:transparent;text-shadow:0 1px 4px #000,0 0 12px #11233f;font-size:14px}
+#pc-display #pc-tiles svg{box-shadow:inset 0 1px 2px #fff6,0 4px 9px #09112840;transition:transform .2s}
+#pc-display #pc-tiles button:hover svg{transform:translateY(-4px)}
+#pc-display #pc-bar{margin:6px auto 10px;max-width:96%;width:min(96%,720px);background:#13253caa;border:1px solid #fff3;backdrop-filter:blur(24px)}
+#pc-display #pc-bar button{flex-direction:column;gap:2px}
+#pc-display #pc-bar svg{width:24px;height:24px}
+
+/* Curved glass, no stand. Keep media outside the scrolling catalogue. */
+.tv-glass{position:relative;margin:8px auto;width:min(100%,1440px);aspect-ratio:21/9;min-height:365px;border:8px solid #0b1120;
+  border-radius:4% 4% 4% 4% / 11% 11% 11% 11%;box-shadow:0 12px 22px #08112130,inset 0 0 0 1px #baf4ff61,inset 0 -4px 18px #06091a99;
+  --sky:radial-gradient(ellipse at 65% 0%,#187e86,transparent 55%),linear-gradient(135deg,#162349,#382863 60%,#101f3e);
+  background:linear-gradient(90deg,#050d2277,transparent 20% 80%,#050d2277),var(--device-wall,var(--sky));
+  background-size:cover;background-position:center;color:#f5f9ff;display:flex;flex-direction:column;overflow:hidden;gap:8px;padding:14px 2.6%;font:14px/1.45 system-ui;overflow-wrap:anywhere}
+.tv-glass[data-theme=warm]{--sky:linear-gradient(135deg,#442452,#bd6257,#3d2362)}
+.tv-glass[data-theme=midnight]{--sky:radial-gradient(ellipse at 12% 100%,#273964,#080f20)}
+.tv-head{justify-content:space-between;text-shadow:0 1px 5px #000}
+.tv-head strong{font-size:18px;letter-spacing:2px;color:white}
+.tv-head span{margin-left:auto}
+.tv-glass nav{display:flex;overflow:auto;gap:6px;scrollbar-width:thin;flex-shrink:0;padding:3px}
+.tv-glass nav button{flex:none;background:#0a132b99}
+.tv-glass button:is([aria-pressed=true],.tv-primary){background:#aaf2e8;color:#092336;border-color:transparent}
+.tv-pane{flex:1;min-height:0;overflow:auto;scrollbar-width:thin;padding:2px 8px 4px 2px;overscroll-behavior:contain}
+.tv-pane>.tv-row,.tv-status{padding:6px 10px;background:#080e25aa;border-radius:12px}
+.tv-status{font-size:13px;max-height:64px;overflow:auto}
+.tv-status:empty{display:none}
+.tv-grid,.tv-systems{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px;margin:10px 0}
+.tv-card{display:flex;flex-direction:column;gap:8px;min-width:0;background:#0b142bd9;border:1px solid #c9e5ff30;border-radius:16px;padding:14px;align-items:flex-start}
+.tv-pane>.tv-card{margin:10px 0}
+.tv-card strong{color:white;font-size:16px}
+.tv-card p{font-size:13px;color:#d4def2;margin:0}
+.tv-card .tv-row{margin-top:auto}
+.tv-glass small{color:#ccdcf2}
+.tv-card button{font-size:13px;padding:6px 9px}
+.tv-poster{width:100%;border-radius:10px;min-height:94px;padding:12px;display:flex;flex-direction:column;justify-content:space-between;--tone:#4465ae;
+  background:radial-gradient(circle at 86% 25%,#fff8 0 9%,transparent 9.5%),radial-gradient(ellipse at 88% 135%,#09163570 0 50%,transparent 50.5%),linear-gradient(125deg,#18284d,var(--tone))}
+.tv-poster[data-tone=mint]{--tone:#3aaf93}
+.tv-poster[data-tone=violet]{--tone:#9659ce}
+.tv-poster[data-tone=rose]{--tone:#c46486}
+.tv-poster[data-tone=amber]{--tone:#e79838}
+.tv-poster[data-tone=teal]{--tone:#2b93ae}
+.tv-poster strong{font-size:19px;text-shadow:0 1px 4px #162349}
+.tv-systems{grid-template-columns:repeat(3,minmax(0,1fr))}
+.tv-systems button{display:grid;place-items:center;gap:4px;background:#12213ddd;border-radius:16px;padding:10px 4px;overflow-wrap:anywhere}
+.tv-systems img{width:min(100%,84px)}
+.tv-systems button[aria-pressed=true] small{color:#143c42}
+.tv-glass :is(input,textarea){min-width:0;width:100%;padding:8px;border:1px solid #c9e5ff44;color:#fff;background:#060e22;border-radius:8px;font:inherit}
+.tv-glass .tv-row input{flex:1 1 100px}
+.tv-glass textarea{resize:vertical}
+.tv-stage{position:absolute;inset:0;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto minmax(0,1fr);align-items:center;gap:8px;background:#060b15;padding:12px 4%}
+.tv-stage video{width:100%;height:100%;grid-column:1/-1;background:black}
+@media(max-width:700px){
+  .tv-glass{min-height:540px;border-width:5px;font-size:13px}
+  .tv-head span{order:3;width:100%}
+  .tv-systems{gap:4px;font-size:12px}
+  #pc-display{min-height:480px;border-width:5px}
+  #pc-display #pc-tiles button{font-size:12px}
+  #pc-display #pc-tiles svg{width:41px;height:41px}
+  #pc-display .mac-menu{position:static}
+  .cl-tabs{padding:4px}
+  .cl-tab{padding:8px}
+}
+
+
+/* A shallow arc along both edges of the glass. */
+#tv-display{clip-path:polygon(0 0,10% .7%,20% 1.25%,30% 1.65%,40% 1.9%,50% 2%,60% 1.9%,70% 1.65%,80% 1.25%,90% .7%,100% 0,100% 100%,90% 99.3%,80% 98.75%,70% 98.35%,60% 98.1%,50% 98%,40% 98.1%,30% 98.35%,20% 98.75%,10% 99.3%,0 100%);padding-block:max(16px,1.3%)}
+#cl-tab-tv{filter:drop-shadow(0 8px 10px #1223452b)}
+.tv-poster[data-film=rain]{background:radial-gradient(ellipse at 78% 42%,#eeffff99 0 13%,transparent 14%),radial-gradient(circle at 80% 32%,#edffffaa 0 9%,transparent 10%),repeating-linear-gradient(106deg,transparent 0 8px,#a7ffef2e 9px 10px),linear-gradient(120deg,#13385a,var(--tone))}
+.tv-poster[data-film=platform]{background:repeating-linear-gradient(85deg,transparent 0 23px,#100d3288 24px 28px),linear-gradient(178deg,#1b103c 23%,#eb9cdc 25%,#744eb9 28% 62%,#2a1741 65%)}
+.tv-poster[data-film=letter]{background:linear-gradient(32deg,#492b59 49%,transparent 50%) bottom right/38% 77% no-repeat,linear-gradient(-32deg,#8e456e 49%,transparent 50%) bottom right/53% 86% no-repeat,linear-gradient(120deg,#562d58,var(--tone))}
+.tv-poster[data-film=soup]{background:radial-gradient(ellipse at 80% 48%,#ffdf87 0 11%,#fff2c9 12% 14%,transparent 15%),radial-gradient(ellipse at 80% 59%,#fffcdb77 0 14%,transparent 15%),linear-gradient(120deg,#662f28,var(--tone))}
+.tv-poster[data-film=tide]{background:repeating-radial-gradient(ellipse at 55% 190%,transparent 0 14px,#a0ffff44 15px 16px),linear-gradient(135deg,#123655,var(--tone))}
+@media(min-width:760px){
+  .tv-systems button{grid-template-columns:32% 1fr;gap:2px}
+  .tv-systems img{grid-row:1/3;width:72px}
+  .tv-pane[data-page=consoles]>.tv-card{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:4px 12px}
+  .tv-pane[data-page=consoles]>.tv-card p{grid-column:1/3}
+  .tv-pane[data-page=consoles]>.tv-card .tv-row{grid-column:3;grid-row:1/3;margin:auto}
+  .tv-poster+.tv-row button,.tv-poster~.tv-row button{padding-inline:6px}
+}
+

@@ -8,7 +8,7 @@
  * Coopanion 安装位置默认按 Windows 常见路径探测，也可用 COOPANION_ROOT 指定
  * （指向包含 `build/cortico/src` 的目录）。
  */
-import { registerHooks } from 'node:module';
+import * as module from 'node:module';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -28,7 +28,8 @@ if (!root) {
 }
 
 const srcDir = resolve(root, 'build', 'cortico', 'src');
-registerHooks({
+// Node 22.14 only exposes the asynchronous registration API.
+if (module.registerHooks) module.registerHooks({
   resolve(specifier, context, next) {
     if (specifier.startsWith(prefix)) {
       const rel = specifier.slice(prefix.length);
@@ -37,3 +38,12 @@ registerHooks({
     return next(specifier, context);
   },
 });
+else {
+  const source = `
+    const base = ${JSON.stringify(pathToFileURL(srcDir + '/').href)};
+    export function resolve(specifier,context,next) {
+      return next(specifier.startsWith('cortico/') ? new URL(specifier.slice(8),base).href : specifier,context);
+    }
+  `;
+  module.register('data:text/javascript,'+encodeURIComponent(source),import.meta.url);
+}

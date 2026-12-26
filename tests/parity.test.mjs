@@ -85,16 +85,17 @@ test('handoff opt-in scoped to owner, model switch revokes autoplay selection',a
  cfg.characterName='other';assert.equal(e.phoneStatus().continuity,'');
 });
 const key='BV0000000000?p=2',p={owner:'owner',enabled:true,online:true,journal:true,entries:[{key,seconds:20}]};
-const env={CITY_CHANNEL_OWNER:'owner',CITY_QQ_TARGET:'123456',CITY_QQ_BOT:'123457',CITY_QQ_PORT:'3000',CITY_QQ_TOKEN:'fake',CITY_BILI_SESSION:'fake'};
+const mockTarget='1'.repeat(6),mockBot='2'.repeat(6);
+const env={CITY_CHANNEL_OWNER:'owner',CITY_QQ_TARGET:mockTarget,CITY_QQ_BOT:mockBot,CITY_QQ_PORT:'3000',CITY_QQ_TOKEN:'fake',CITY_BILI_SESSION:'fake'};
 test('private share requires same account, confirmation binding and live owner',async()=>{
  const cfg=connection(p,env);let sent=0,claim=0;
  const send=async(url,o)=>{
-  if(url.endsWith('get_login_info'))return Response.json({status:'ok',retcode:0,data:{user_id:123457}});
-  assert.equal(claim,1);assert.equal(JSON.parse(o.body).user_id,123456);sent++;
+  if(url.endsWith('get_login_info'))return Response.json({status:'ok',retcode:0,data:{user_id:Number(mockBot)}});
+  assert.equal(claim,1);assert.equal(JSON.parse(o.body).user_id,Number(mockTarget));sent++;
   return Response.json({status:'ok',retcode:0,data:{message_id:3}});
  };
  const run=(ok,opts)=>share(p,key,cfg.binding,()=>ok,()=>claim++,new AbortController().signal,send,opts);
- await assert.rejects(run(false,env));await assert.rejects(run(true,{...env,CITY_QQ_TARGET:'999999'}));
+ await assert.rejects(run(false,env));await assert.rejects(run(true,{...env,CITY_QQ_TARGET:'9'.repeat(6)}));
  await assert.rejects(run(true,{...env,CITY_CHANNEL_OWNER:'other'}));
  await run(true,env);assert.equal(sent,1);
 });

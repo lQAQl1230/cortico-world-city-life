@@ -19,6 +19,7 @@ import mangAvatar from './assets/pet_mang_avatar.png';
 import { renderDigitalV5Panel } from './digital_v5_panel.ts';
 import { renderComicStudioPanel, type ComicPanelCandidate } from './comic_panel.ts';
 import { renderStarpostBoardPanel } from './starpost_panel.ts';
+import { mountTv, mountWallpaper } from './tv_panel.ts';
 import { mountTavernPanel } from './tavern_panel.ts';
 import { mountTrpgPanel } from './trpg_panel.ts';
 import type { PlayHost, Tavern, Trpg } from './play_panel.ts';
@@ -149,6 +150,7 @@ interface StateSnapshot {
   sleep_state?: { is_sleeping: boolean; phase: string; label: string; detail: string; wake_at: string; bedtime: string };
   digital_v5?: Record<string, unknown>;
   dailyLife?: {
+    wish_goals?:Array<{title:string; progress:number; target_amount:number; status:string}>;
     fullness: number;
     health_enabled: boolean;
     health: { sick: boolean; label: string; recovery: unknown };
@@ -347,11 +349,13 @@ const consolePanel: WebUiPanel = {
           <button id="cl-refresh" class="cl-btn" type="button">刷新</button>
         </header>
 
+        <nav class="cl-primary" aria-label="城市生活一级入口"></nav>
         <nav class="cl-tabs" role="tablist">
           <button class="cl-tab is-active" data-tab="map" type="button">地图与地点</button>
           <button class="cl-tab" data-tab="real" type="button">真实世界</button>
           <button class="cl-tab" data-tab="nest" type="button">合租小窝</button>
-          <button class="cl-tab" data-tab="phone" type="button">数字生活</button>
+          <button class="cl-tab" data-tab="phone" type="button">虚拟手机</button>
+          <button class="cl-tab" data-tab="tv" type="button">客厅电视</button>
           <button class="cl-tab" data-tab="computer" type="button">虚拟电脑</button>
           <button class="cl-tab" data-tab="digital5" type="button">商城·联机·证券</button>
           <button class="cl-tab" data-tab="status" type="button">今日状态与明日剧本</button>
@@ -588,7 +592,6 @@ const consolePanel: WebUiPanel = {
           <article class="cl-card"><strong>小窝足迹</strong><div id="cl-nest-log"></div></article>
         </section>
         <section id="cl-tab-phone" class="cl-panel" hidden>
-          <nav id="cl-devices" aria-label="设备"><button type="button" data-device="phone">虚拟手机</button><button type="button" data-device="tv">客厅电视</button><button type="button" data-device="pc">卧室电脑</button></nav>
           <div class="ph-shell" data-screen="home">
             <header><div><small id="ph-device-name">星海湾　/　随身设备</small><h2 id="ph-name">虚拟手机</h2></div>
               <label>启用手机<input type="checkbox" role="switch" id="ph-power" disabled></label></header>
@@ -603,6 +606,7 @@ const consolePanel: WebUiPanel = {
               </svg><nav id="ph-apps" aria-label="手机应用"></nav>
             <div id="ph-window">
             <section data-screen="settings">
+            <div id="phone-wall"></div>
             <div class="ph-perms">
               <label>允许真实网页阅读<input id="ph-online" type="checkbox" role="switch" disabled></label>
               <label>空闲时自主阅读<input id="ph-auto" type="checkbox" role="switch" disabled></label>
@@ -623,10 +627,14 @@ const consolePanel: WebUiPanel = {
             </details>
             </section>
             <section data-screen="alerts"><h3>通知中心</h3><p id="cl-reminders"></p><button id="cl-open-mail" type="button">查看虚拟 QQ</button><p id="cl-room-tip"></p></section>
-            <section data-screen="chat"><h3>虚拟 QQ</h3>
+            <section data-screen="chat" class="qq-shell">
+              <div class="qq-top"><strong>虚拟 QQ</strong><button id="qq-settings" type="button" aria-expanded="false">聊天设置</button></div>
+              <div id="qq-drawer" hidden>
               <p id="cl-mail-state"></p><label>允许同城伙伴互发问候<input type="checkbox" id="cl-mail-on" disabled></label>
               <label>加入同城小群<input type="checkbox" id="cl-circle-on" disabled></label>
               <p class="ph-muted">仅本机同一共享城市。给已开启的伙伴自动问候，私信和小群每天各最多一条。小群至少三位，消息不发到真实 QQ。</p>
+              </div>
+              <input type="search" aria-label="搜索联系人或聊天记录" id="qq-search" placeholder="搜索联系人或聊天记录">
               <div id="cl-inbox"></div></section>
             <section data-screen="notes"><h3>城市记事本</h3><textarea id="cl-note" maxlength="240" rows="4" aria-label="私人笔记" placeholder="记下今天想留住的事…"></textarea>
               <button id="cl-note-save" type="button" disabled>保存到本机</button><p class="ph-muted">此伙伴专属，最多 50 条，每条 240 字。</p><div id="cl-notes"></div></section>
@@ -667,7 +675,7 @@ const consolePanel: WebUiPanel = {
               </div>
               <p class="ph-muted">与网页阅读分别授权。24 小时内遇到居家空闲时段，按所选身份使用 Edge 在设置上限内静音播放。网站可见网络出口，画面补读需单次授权。</p>
             </section>
-            <section id="cinema" data-screen="video tv">
+            <section id="cinema" data-screen="video">
               <strong>视频日常</strong>
               <div class="watch-row" id="pv-levels">
                 <button type="button" id="pv-eco">节能 · 3 分钟</button>
@@ -743,23 +751,14 @@ const consolePanel: WebUiPanel = {
             <nav id="ph-dock" aria-label="手机快捷栏"></nav>
           </div>
         </section>
+        <section id="cl-tab-tv" class="cl-panel" hidden></section>
         <section id="cl-tab-computer" class="cl-panel cl-life" hidden>
           <div id="pc-display" data-app="desktop">
-          <article class="cl-card cl-pc-hero">
-            <div><p class="cl-muted">星海湾 · 卧室电脑</p><h2>电脑与游戏室</h2>
-              <p class="cl-muted">游戏在本机状态里模拟进行，不打开程序、不访问网站、不消费城市钱包。</p>
-            </div>
-            <label class="cl-pc-toggle"><input id="cl-pc-power" type="checkbox">启用虚拟电脑</label>
-          </article>
-          <svg class="cl-sky" preserveAspectRatio="xMidYMax slice" viewBox="0 0 360 118" aria-hidden="true">
-                <circle cx="273" cy="46" r="42" fill="#ffd9a6" opacity=".12"/>
-                <circle cx="273" cy="46" r="30" fill="#ffe4bf"/>
-                <path fill="#6579b5" d="M0 78Q60 16 128 62T238 69L360 43V118H0Z"/>
-                <path fill="#314c82" d="M0 35H28V62H40V45H58V31H64V16H66V31H72V44H80V69H95V60H115V75H145V66H168V56H176V43H181V56H190V81H245V72H302V47H320V66H331V29H360V118H0Z"/>
-                <path fill="#213760" d="M0 80H360V118H0Z"/>
-                <path stroke="#f8d5b4" stroke-width="2" d="M8 48h8m29 5h6m14 3h5m-6 6h4m93 11h3m144-16h6m23-15h11m-11 9h5M248 84h45m-37 5h27m-15 5h18m-34 4h22m-9 5h11"/>
-                <path stroke="#8ad5fc" stroke-linecap="round" d="M15 91h36m18 8h50m32-8h23m39 12h22m-141 6h47M103 24h6m-3-3v6m105-15h4m-2-2v4m-26 18h3m-52 3h2"/>
-              </svg><nav id="pc-tiles" aria-label="桌面应用"></nav>
+          <header class="mac-menu">
+            <strong><i aria-hidden="true"></i> 星海湾　桌面</strong><div id="pc-wall"></div>
+            <label><input id="cl-pc-power" type="checkbox">启用虚拟电脑</label>
+          </header>
+          <nav id="pc-tiles" aria-label="桌面应用"></nav>
           <div class="cl-life-grid cl-pc-grid" data-panel="games">
             <article class="cl-card"><strong>游戏偏好</strong>
               <label for="cl-pc-favorite">最常玩的游戏</label>
@@ -1680,6 +1679,10 @@ const consolePanel: WebUiPanel = {
           progress.max=item.price||1;progress.value=item.saved;
           progress.setAttribute('aria-label',item.label+'储蓄进度');wish.append(progress);
         }
+        for(const g of life.wish_goals??[]) if(g.status==='active'){
+          lifeLine(wish,'客厅心愿 · '+g.title);
+          lifeLine(wish,'钱包 '+lifeMoney(g.progress)+' / 原价 '+lifeMoney(g.target_amount),true);
+        }
         if(life.wearing)lifeLine(wish,'今日穿搭 · '+life.wearing);
         if(life.wardrobe?.length)lifeLine(wish,'衣柜 · '+life.wardrobe.join('、'),true);
         if(life.lastGoal)lifeLine(wish,life.lastGoal,true);
@@ -2257,6 +2260,8 @@ const consolePanel: WebUiPanel = {
       for(const [name,title] of Object.entries({open:'敞开',ajar:'虚掩',dnd:'勿扰',sleeping:'睡觉'}))
         button(room,title,()=>act('door',{name})).disabled=h.door===name;
       card(box,'心愿目标',s.dailyLife?.funds?.map(g=>g.label+' · '+(g.name||'待选')+' '+g.saved+'/'+g.price).join('　')||'还在挑选心愿');
+      for(const goal of s.dailyLife?.wish_goals??[]) if(goal.status==='active')
+        card(box,'客厅心愿 · '+goal.title,'钱包 ¥'+goal.progress+' / 原价 ¥'+goal.target_amount);
       const wardrobe=card(box,'衣柜',s.dailyLife?.wearing||(s.dailyLife?.wardrobe?.length?'请选择今日穿搭':'尚未购入衣物'));
       for(const name of s.dailyLife?.wardrobe??[])button(wardrobe,name,()=>act('wear',{name})).disabled=name===s.dailyLife?.wearing;
       const trait=card(box,'行事特质',s.dailyLife?.trait||'默认');
@@ -2314,6 +2319,17 @@ const consolePanel: WebUiPanel = {
     let ratedOnly=false,favoritesOnly=false,journalPage=0,journalKey='';
     const journalBtn=(id:string)=>q<HTMLButtonElement>('#pj-'+id);
     const shell=q('#cl-tab-phone .ph-shell');
+    const loadPhoneWall=mountWallpaper(ctx,'phone',shell,q('#phone-wall'));
+    const loadPcWall=mountWallpaper(ctx,'pc',q('#pc-display'),q('#pc-wall'));
+    let openCinema=false;
+    const tv=mountTv(ctx,q('#cl-tab-tv'),next=>{state=next as StateSnapshot;renderAll();},()=>{
+      tab('phone');
+      openCinema=true;
+      screen('video');
+      q('#pv-lobby').hidden=false;
+      q<HTMLSelectElement>('#pv-room').selectedIndex=0;
+      q('#cinema').scrollIntoView({block:'nearest'});
+    });
     const apps:Record<string,[string,string]>={
       home:['首页','M3 11 12 3l9 8v10H3ZM10 21v-7h4v7'],
       video:['视频','M3 6h18v15H3ZM8 2l4 4 4-4M9 11v4m6-4v4'],
@@ -2352,22 +2368,20 @@ const consolePanel: WebUiPanel = {
     function tab(id:string){q<HTMLButtonElement>('.cl-tab[data-tab="'+id+'"]').click();}
     function screen(key:string){
       if(key==='pc'){tab('computer');return;}
+      if(key==='tv'){tab('tv');return;}
       if(['career','economy'].includes(key)){tab(key);return;}
       shell.dataset.screen=key;
-      q('#ph-device-name').textContent=key==='tv'?'星海湾　/　同城放映':'星海湾　/　随身设备';
-      q('#ph-name').textContent=key==='tv'?'客厅电视':shown?shown.name+'的手机':'虚拟手机';
+      q('#ph-name').textContent=shown?shown.name+'的手机':'虚拟手机';
       shell.querySelectorAll<HTMLElement>('[data-screen]').forEach(n=>n.hidden=!n.dataset.screen!.split(' ').includes(key));
       q('#ph-apps').hidden=key!=='home';
       q('#ph-window').hidden=key==='home';
       q('#ph-window').scrollTop=0;
-      q('#cinema').setAttribute('aria-label',key==='tv'?'客厅放映':'视频日常');
       q('#ph-dock').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.open===key)));
-      q('#cl-devices').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.device===(key==='tv'?'tv':'phone'))));
-      if(key==='tv'){q('#pv-lobby').hidden=false;if(!shown?.cinema)q<HTMLSelectElement>('#pv-room').selectedIndex=0;}
     }
     function desktop(key:string){
       if(['career','economy'].includes(key)){tab(key);return;}
-      if(key==='tv'||key==='home'){tab('phone');screen(key);return;}
+      if(key==='tv'||key==='home'){tab(key==='tv'?'tv':'phone');return;}
+      q('#pc-display').scrollTop=0;
       q('#pc-display').dataset.app=key;
       refreshPlayApps();
       q('#pc-tiles').hidden=key!=='desktop';
@@ -2379,12 +2393,19 @@ const consolePanel: WebUiPanel = {
     makeMenu('#ph-dock',['home','video','read','settings'],screen);
     makeMenu('#pc-tiles',['career','economy','games','history','port','tv','tavern','trpg'],desktop);
     makeMenu('#pc-bar',['desktop','games','history','port','tavern','trpg','home'],desktop);
-    q('#cl-devices').querySelectorAll('button').forEach(b=>b.onclick=()=>screen(b.dataset.device==='phone'?'home':b.dataset.device!));
     screen('home');desktop('desktop');
     const memo=q<HTMLTextAreaElement>('#cl-note');
+    let thread='';
+    const search=q<HTMLInputElement>('#qq-search');
+    q('#qq-settings').onclick=()=>{
+      const drawer=q('#qq-drawer');
+      drawer.hidden=!drawer.hidden;
+      q('#qq-settings').setAttribute('aria-expanded',String(!drawer.hidden));
+    };
+    search.oninput=()=>updateMailbox(shown,false);
     function updateMailbox(p:PhoneView|undefined,switched:boolean){
       const box=p?.pocket;
-      if(switched)memo.value='';
+      if(switched){memo.value=search.value=thread='';}
       for(const id of ['cl-inbox','cl-notes'])q('#'+id).replaceChildren();
       q('#cl-reminders').textContent=box?.unread?'虚拟 QQ · '+box.unread+' 条未读':'暂无未读私信或群聊';
       q('#cl-room-tip').textContent=p?.cinema?'放映室已建立，打开客厅电视查看。':'';
@@ -2401,10 +2422,48 @@ const consolePanel: WebUiPanel = {
         if(action){const b=document.createElement('button');b.type='button';b.textContent=action;b.onclick=run;card.append(b);}
         q(sel).append(card);
       }
-      for(const m of box.messages){
-        const mine=m.sender===box.self;
-        const label=(m.to==='group'?'小群 · ':'私聊 · ')+(mine?'我':box.names[m.sender]||'伙伴');
-        row('#cl-inbox',label+' · '+new Date(m.at).toLocaleString(),m.text,!mine&&!m.read?'标为已读':'',()=>void phoneCall('pocket_read',m.id));
+      const chats=new Map<string,typeof box.messages>();
+      for(const m of box.messages) {
+        const key=m.sender===box.self||m.to==='group'?m.to:m.sender;
+        if(!chats.has(key))chats.set(key,[]);
+        chats.get(key)!.push(m);
+      }
+      for(const id of box.peers)if(!chats.has(id))chats.set(id,[]);
+      const inbox=q('#cl-inbox');
+      const title=(k:string)=>k==='group'?'同城小群':box.names[k]||'同城伙伴';
+      if(!chats.has(thread))thread='';
+      search.hidden=!!thread;
+      const select=(key:string)=>{thread=key;updateMailbox(p,false);q('#ph-window').scrollTop=0;};
+      if(thread) {
+        const back=document.createElement('button');
+        back.type='button';back.textContent='‹ 返回　'+title(thread);back.onclick=()=>select('');
+        inbox.append(back);
+        const stream=document.createElement('div');
+        stream.className='qq-stream';inbox.append(stream);
+        for(const m of [...chats.get(thread)!].reverse()){
+          const mine=m.sender===box.self;
+          row('#cl-inbox .qq-stream',(mine?'我':title(m.sender))+' · '+new Date(m.at).toLocaleString(),
+            m.text,!mine&&!m.read?'标为已读':'',()=>void phoneCall('pocket_read',m.id));
+          stream.lastElementChild!.classList.toggle('mine',mine);
+        }
+        if(!stream.childElementCount)stream.textContent='还没有聊天记录';
+        stream.scrollTop=stream.scrollHeight;
+      } else {
+        const keyword=search.value.trim().toLowerCase();
+        for(const [key,messages] of chats) {
+          const match=messages.find(m=>m.text.toLowerCase().includes(keyword));
+          if(!match&&!title(key).toLowerCase().includes(keyword))continue;
+          const preview=match??messages[0], count=messages.filter(m=>!m.read&&m.sender!==box.self).length;
+          const b=document.createElement('button'),name=document.createElement('strong'),avatar=document.createElement('span'),
+            body=document.createElement('small'),badge=document.createElement('b');
+          b.className='qq-contact';b.type='button';b.onclick=()=>select(key);
+          name.textContent=title(key);avatar.textContent=[...title(key)][0];
+          body.textContent=preview?.text||'还没有聊天记录';
+          badge.textContent=count?String(count):preview?new Date(preview.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
+          badge.classList.toggle('unread',!!count);
+          b.append(avatar,name,body,badge);inbox.append(b);
+        }
+        if(!inbox.childElementCount)inbox.textContent=keyword?'没有匹配的会话':q('#cl-mail-state').textContent||'还没有聊天记录';
       }
       for(const n of box.notes)row('#cl-notes',new Date(n.at).toLocaleString(),n.text,'删除',()=>{if(confirm('删除这条笔记？'))void phoneCall('note_delete',n.id);});
     }
@@ -2581,7 +2640,8 @@ const consolePanel: WebUiPanel = {
         q<HTMLInputElement>('#pv-film').value=q<HTMLInputElement>('#pv-code').value='';
         q('#pv-lobby').hidden=true;
       }
-      if(room||shell.dataset.screen==='tv')q('#pv-lobby').hidden=false;
+      if(room||openCinema)q('#pv-lobby').hidden=false;
+      openCinema=false;
       q('#pv-setup').hidden=!!room;
       const mode=p.playback;
       const tip=mode.lock||mode.message||(!mode.ready?'请先打开独立 Edge 登录，再切换个人模式。':'播放前会核实登录状态。');
@@ -2671,7 +2731,7 @@ const consolePanel: WebUiPanel = {
       if(p.channelReport.length){q('#ph-report').closest('details')?.setAttribute('open','');q('#ph-report').scrollIntoView({block:'nearest'});}
       for(const k of ['login','follow'])btn(k).disabled=!p.channel.session||!p.online||p.busy;
       q('#ph-decisions').textContent=p.decisionSource+' · 今日选择 '+p.decisions+'/2'+(p.choice?' · 意向 '+p.choice:'');
-      q('#ph-name').textContent=shell.dataset.screen==='tv'?'客厅电视':p.name+'的手机';
+      q('#ph-name').textContent=p.name+'的手机';
       for(const [id,on,locked] of [['power',p.enabled,false],['online',p.online,!p.enabled],['auto',p.auto,!p.online],['handoff',p.handoff,!p.enabled],['leisure',p.leisure,!p.online||!p.leisure&&!p.decisionReady]] as const){
         const input=q<HTMLInputElement>('#ph-'+id);
         input.checked=on;input.disabled=locked;
@@ -2751,7 +2811,7 @@ const consolePanel: WebUiPanel = {
           q('#ph-quota').textContent='状态未知';
           q('#ph-status').textContent='未能读取设备，请刷新';
           q('#ph-article').hidden=true;
-          root.querySelectorAll<HTMLInputElement>('#cl-tab-phone input').forEach(el=>{el.checked=false;el.disabled=true;});
+          shell.querySelectorAll<HTMLInputElement>('input:not([type=file],[type=search])').forEach(el=>{el.checked=false;el.disabled=true;});
           q<HTMLButtonElement>('#ph-read').disabled=true;
         }
         setBanner(action.startsWith('cinema_')?'放映未完成，请核对放映码、座位、房主额度及居家空闲时段。':'手机操作未完成，请刷新设备状态。',true,4500);
@@ -2835,17 +2895,40 @@ const consolePanel: WebUiPanel = {
     q('#ph-clear').onclick=()=>{if(confirm('清空当前伙伴的阅读、观影手记、收藏和试播记录，关闭记录及视频自动授权？今日次数不会重置。'))void phoneCall('clear');};
     ctx.interval(()=>{if(activeTab==='phone'&&!document.hidden)void phoneCall();},15000);
 
+    // Keep device routing and the top-level groups on the same tab state.
+    const groups:Record<string,string[]>={
+      城市:['map','real','nest'], 今日:['status','starpost'], 数字世界:['phone','tv','computer','digital5'],
+      生活:['economy','career','transports'], 设置:['settings','owner'],
+    };
+    for(const [name,ids] of Object.entries(groups)) {
+      const b=document.createElement('button');
+      b.type='button'; b.textContent=name; b.dataset.group=name;
+      b.onclick=()=>tab(ids[0]);
+      q('.cl-primary').append(b);
+    }
+    function syncNav() {
+      for(const b of q('.cl-primary').querySelectorAll('button')) {
+        const ids=groups[b.dataset.group!], active=ids.includes(activeTab);
+        b.setAttribute('aria-pressed',String(active));
+        for(const id of ids) {
+          const child=q<HTMLButtonElement>('.cl-tab[data-tab="'+id+'"]');
+          child.hidden=!active;
+          child.setAttribute('aria-selected',String(id===activeTab));
+          q('#cl-tab-'+id).hidden=id!==activeTab;
+        }
+      }
+    }
+    syncNav();
     // Tab switching
     root.querySelectorAll<HTMLButtonElement>('.cl-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
         activeTab = btn.dataset.tab || 'map';
-        if(activeTab==='phone')screen('home');
-        if(activeTab==='computer')desktop('desktop');
+        syncNav();
+        if(activeTab==='tv')tv.open(); else tv.close();
+        if(activeTab==='phone'){screen('home');loadPhoneWall();}
+        if(activeTab==='computer'){desktop('desktop');loadPcWall();}
         if(activeTab==='digital5')refreshPlayApps();
         root.querySelectorAll<HTMLButtonElement>('.cl-tab').forEach((b) => b.classList.toggle('is-active', b === btn));
-        for (const id of ['map', 'real', 'nest', 'phone', 'computer', 'digital5', 'status', 'settings', 'owner', 'economy', 'transports', 'career', 'starpost']) {
-          q(`#cl-tab-${id}`).hidden = id !== activeTab;
-        }
         void renderExtra();
         if (activeTab === 'phone') void phoneCall();
         if (activeTab === 'map') resizeCanvas();

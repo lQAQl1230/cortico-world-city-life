@@ -163,7 +163,7 @@ export class CityLifeWorld implements World {
           id: PANEL_CONSOLE,
           title: isZh ? '城市生活控制台' : 'City Life Console',
           description: isZh
-            ? '城市地图与节日剧本、生活钱包、手机记事本、虚拟 QQ、同城放映和电脑游戏。欢迎加入 QQ 群 939220341 交流建议。'
+            ? '城市地图与节日剧本、生活钱包、手机记事本、虚拟 QQ、同城放映、共享片库与主机游戏。'
             : 'Interactive city map, daily plans, wallet, mood links, optional virtual PC and shared-city game invitations.',
           getMethods: ['state'],
         },
@@ -424,6 +424,17 @@ export class CityLifeWorld implements World {
         const payload = (args[0] ?? {}) as { transports?: TransportMode[] };
         this.engine.saveTransports(payload.transports ?? []);
         return { ok: true, state: this.engine.getStateSnapshot() };
+      }
+      case 'wallpaperAction': {
+        const {action,device,data_url} = (args[0]??{}) as Record<string,unknown>;
+        return this.engine.wallpaperAction(String(action),device,data_url);
+      }
+      case 'tvSnapshot': return this.engine.tvSnapshot();
+      case 'tvAction': {
+        const { action, payload, ...flat } = (args[0]??{}) as Record<string,unknown>;
+        const res = this.engine.runTvAction(String(action),(payload??flat) as Record<string,unknown>);
+        const snapshot = this.engine.tvSnapshot();
+        return { ...res, snapshot, state:{...this.engine.getStateSnapshot(),tv:snapshot} };
       }
       case 'tavernSnapshot':
       case 'trpgSnapshot': {

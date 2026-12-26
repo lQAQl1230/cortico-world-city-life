@@ -4,6 +4,7 @@ import {customLimits} from './performance.ts';
 import * as channels from './channels.ts';
 import * as festival from './festivals.ts';
 import * as streets from './streets.ts';
+import * as tv from './tv_hub.ts';
 import * as goals from './goals.ts';
 import * as leisure from './leisure.ts';
 /**
@@ -146,6 +147,7 @@ import { GOODS, assets } from './living.ts';
 import { newHome, observeOwnerFromText, syncHome, vehicles, doors, setPlace, addPhoto, photo, type Place, type Home } from './places_home.ts';
 import { foldRelations } from './dedup.ts';
 import {
+  spendableBalance,
   buildDigitalV5Snapshot,
   computeSleepState,
   createDefaultDigitalV5,
@@ -180,6 +182,7 @@ import { PlayStore, type App } from './play_store.ts';
 import { templates, type EchoKind, type Input, type Rng } from './play.ts';
 
 interface PersistedState {
+  tvHub?: tv.TvState;
   digitalV5?: DigitalV5State;
   imageStudio?: ImageStudioState;
   starpostBoard?: StarpostPost[];
@@ -345,6 +348,7 @@ export class CityLifeEngine {
           const defStudio = createEmptyImageStudioState();
           const rawStudio = raw.imageStudio && typeof raw.imageStudio === 'object' ? raw.imageStudio : undefined;
           return {
+            tvHub: raw.tvHub,
             digitalV5: rawV5 ? { ...defV5, ...rawV5, autonomy: { ...defV5.autonomy, ...(rawV5.autonomy ?? {}) } } : defV5,
             imageStudio: rawStudio ? {
               recentCompositions: Array.isArray(rawStudio.recentCompositions) ? rawStudio.recentCompositions.slice(-12) : [],
@@ -2281,6 +2285,10 @@ export class CityLifeEngine {
     }
     this.syncSharedCity(now);
     try {
+      if (tv.pendingTv(this.state.tvHub,dateStrInTz(now,this.timezone)) &&
+          this.runTvAction('run_autonomy',{},{now}).result.acted) return;
+    } catch { /* A busy shelf must not prevent the remaining idle tasks. */ }
+    try {
       const store = this.playStore(now);
       for (const app of ['tavern','trpg'] as const) this.deliverPlayFeedback(store.claimPending(app));
       const c = this.dailyLifeContext(now);
@@ -3658,6 +3666,65 @@ export class CityLifeEngine {
     return true;
   }
 
+  private tvContext(now:Date):tv.TvContext {
+    const cfg = this.getCfg();
+    const room = cfg.enableSharedCity === false ? '' : safeSharedRoomId(cfg.sharedRoomId);
+    const peers = room ? this.sharedHub.read(room,now) : [];
+    const balance = this.state.wallet.balance;
+    return {
+      cid:this.sharedHub.instanceId, name:cfg.characterName||'小伴', trait:this.state.living?.characterTrait||'',
+      peers:Object.fromEntries(peers.filter(p=>/^inst-[a-f0-9]{12}$/.test(p.instanceId)).map(p=>[p.instanceId,p.characterName])),
+      root:room ? join(this.sharedHubRoot,room) : this.dataDir,
+      now:now.toISOString(), day:dateStrInTz(now,this.timezone),
+      balance, available:spendableBalance(balance,this.ensureDigitalV5()).spendable,
+    };
+  }
+
+  tvSnapshot(now = new Date()) {
+    return tv.tvSnapshot(this.state.tvHub??tv.createTvState(),this.tvContext(now));
+  }
+
+  wallpaperAction(action:string,device:unknown,data?:unknown) {
+    return tv.wallpaper(this.dataDir,this.phoneContext(new Date()).p.owner,action,device,data);
+  }
+
+  runTvAction(action:string,payload:Input={},opts:{now?:Date}={}):{ok:boolean;message:string;result:tv.TvResult} {
+    const now = opts.now??new Date();
+    if (action==='run_autonomy') {
+      const {c,p}=this.phoneContext(now);
+      if (!c.enabled||!c.home||c.busy||this.state.living?.health?.sick||this.state.living?.computer?.session||
+          this.cinema||this.videoJob||this.videoPending(p,now.getTime())||this.phoneRequest||this.getSleepState(now).is_sleeping) {
+        return {ok:true,message:'暂停自主行动',result:{acted:false,message:'暂停自主行动'}};
+      }
+    }
+    const before = this.state.tvHub;
+    const draft = before ? structuredClone(before) : tv.createTvState();
+    const result = tv.runTvAction(draft,this.tvContext(now),action,payload);
+    // Joint sessions and imports already committed in the room. Personal mutations,
+    // including the ownership receipt, share one atomic rename with the real ledger.
+    if (result.acted!==false && !result.movies && action!=='delete_movie' &&
+        !result.screening?.companion_ids.length && !result.session?.partner_id) {
+      const wallet = this.state.wallet;
+      const auto = this.ensureDigitalV5().autonomy;
+      const last = auto.last_summary;
+      try {
+        if (result.paid_price) {
+          this.state.wallet=structuredClone(wallet);
+          this.changeWallet(-result.paid_price,'客厅电视 · '+result.message);
+        }
+        if (result.acted) auto.last_summary=result.message;
+        this.state.tvHub=draft;
+        this.save();
+      } catch (err) {
+        this.state.wallet=wallet;
+        this.state.tvHub=before;
+        auto.last_summary=last;
+        throw err;
+      }
+    }
+    return {ok:true,message:result.message,result};
+  }
+
   private playStore(now = new Date()) {
     const cfg = this.getCfg();
     const room = cfg.enableSharedCity === false ? '' : safeSharedRoomId(cfg.sharedRoomId);
@@ -3841,7 +3908,7 @@ export class CityLifeEngine {
           .slice(0, 60)
           .map((p) => serializeStarpost(p, today)),
       },
-      dailyLife: { road,mastery:streets.mastery(livingState.streets),streetLog:livingState.streets?.log||[],shops:livingState.streets?.shops||[],trait:livingState.characterTrait||'',...lifeView(livingState, livingContext), computer: computerView(livingState) },
+      dailyLife: { wish_goals:tv.tvGoals(this.state.tvHub,this.state.wallet.balance), road,mastery:streets.mastery(livingState.streets),streetLog:livingState.streets?.log||[],shops:livingState.streets?.shops||[],trait:livingState.characterTrait||'',...lifeView(livingState, livingContext), computer: computerView(livingState) },
       partners: partnerView(livingState, livingContext),
       lifeNote: this.dailyLifeHint(livingContext.now),
       sharedSelfId: this.sharedHub.instanceId,
