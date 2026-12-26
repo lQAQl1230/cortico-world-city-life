@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.3.0",
+  "version": "5.3.1",
   "author": "QAQ",
   "type": "module",
-  "description": "v5.3.0 在星海云电视共享片库、和伙伴一起看电影，或用城市钱包购买三款主机和 24 款独占游戏。支持自主观影、攒钱心愿、三端壁纸、虚拟 QQ、迷你酒馆和跑团桌。",
+  "description": "让 AI 伙伴住进真实城市：含真实地图导图、实时天气剧本、周薪储蓄与 21 套穿搭，以及三台支持自定义壁纸的数字设备——深色 QQ 虚拟手机、16:9 Mac 电脑（迷你酒馆/跑团桌/单机/联机/证券）、21:9 曲面客厅电视（共享电影片库/好友合看/NS·PS5·Xbox 三主机 24 款独占与愿望单自主购机）。",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -34,12 +34,12 @@
     "displayName": "真实城市生活 · 客厅云电视与主机大厅",
     "locales": {
       "zh": {
-        "displayName": "真实城市生活 · 客厅云电视与主机大厅",
-        "description": "v5.3.0 在星海云电视共享片库、和伙伴一起看电影，或用城市钱包购买三款主机和 24 款独占游戏。支持自主观影、攒钱心愿、三端壁纸、虚拟 QQ、迷你酒馆和跑团桌。"
+        "displayName": "真实城市生活 · 三端数字设备与主机影院",
+        "description": "让 AI 伙伴住进真实城市：真实地图天气剧本、职业钱包与 21 套穿搭；配备深色 QQ 虚拟手机、16:9 Mac 电脑（迷你酒馆/跑团桌/单机联机/证券）、21:9 曲面客厅电视（电影片库/NS·PS5·Xbox 三主机 24 款独占与愿望单自主购机），三端壁纸独立自定义。"
       },
       "en": {
-        "displayName": "Real City Life · Living Room TV & Consoles",
-        "description": "In v5.3.0, share a movie shelf, watch together or save up for three consoles and 24 exclusive games. Includes optional autonomous viewing and shopping, device wallpapers, virtual QQ, Mini Tavern and TRPG Table."
+        "displayName": "Real City Life · Phone, Mac PC & Curved Console TV",
+        "description": "Give your AI companions a real living city with live maps, weather schedules, careers, 21 outfits, and 3 customizable-wallpaper devices: dark-mode QQ Phone, 16:9 Mac Desktop (Mini Tavern, TRPG Table, games & mock stocks), and 21:9 Curved Smart TV (shared movie library + NS/PS5/Xbox consoles & 24 exclusives with wishlist auto-buy)."
       }
     },
     "webUiClient": "dist/webui.js",
