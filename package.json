@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.3.1",
+  "version": "5.3.2",
   "author": "QAQ",
   "type": "module",
-  "description": "让 AI 伙伴住进真实城市：含真实地图导图、实时天气剧本、周薪储蓄与 21 套穿搭，以及三台支持自定义壁纸的数字设备——深色 QQ 虚拟手机、16:9 Mac 电脑（迷你酒馆/跑团桌/单机/联机/证券）、21:9 曲面客厅电视（共享电影片库/好友合看/NS·PS5·Xbox 三主机 24 款独占与愿望单自主购机）。",
+  "description": "让你的 AI 伙伴真正住进一座有天气、有工资、有朋友也有爱好的真实城市！支持按地址免截图自动导入真实地图，结合实时天气生成每日/明日动态剧本，含精准睡眠午休、节假日生日日程、周薪零工银行储蓄、21 套穿搭衣柜与 4 套预设桌宠形象。内置三台独立自定义壁纸的数字设备：① 虚拟手机：深色 QQ 风格同城私聊与小群、B 站/抖音观影手记、口袋小说与网页阅读、音乐外卖与 7 天市集；② 16:9 Mac 桌面电脑：迷你酒馆（本色/马甲/SillyTavern 角色卡导入与组局小票）、跑团桌 TRPG（COC/DND 真随机落账、短团与长线战役、AI/主人/桌宠轮值 KP）、单机打折商城、网游联机大厅、模拟证券、微专栏与旅行比价；③ 21:9 曲面客厅电视：保留好友放映室合看，新增共享电影片库（在线链接/本地视频直放/JSON 批量导入/桌宠自主观影），以及 Switch（¥2,199）/ PS5（¥3,599）/ Xbox Series X（¥3,899）三台原价无折扣主机与 24 款平台独占游戏，支持愿望单同步与桌宠攒钱后自主决定购买。支持本机 ComfyUI/云端双后端生图、四格漫画，并可与「情绪与记忆」插件官方联动！",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -31,15 +31,25 @@
   "cortico": {
     "kind": "world",
     "api": 6,
-    "displayName": "真实城市生活 · 客厅云电视与主机大厅",
+    "displayName": "真实城市生活 · 三端数字设备与主机影院",
+    "tags": [
+      "companion",
+      "game",
+      "creative"
+    ],
+    "screenshots": [
+      "assets/preview-1-phone.jpg",
+      "assets/preview-2-mac-pc.jpg",
+      "assets/preview-3-curved-tv.jpg"
+    ],
     "locales": {
       "zh": {
         "displayName": "真实城市生活 · 三端数字设备与主机影院",
-        "description": "让 AI 伙伴住进真实城市：真实地图天气剧本、职业钱包与 21 套穿搭；配备深色 QQ 虚拟手机、16:9 Mac 电脑（迷你酒馆/跑团桌/单机联机/证券）、21:9 曲面客厅电视（电影片库/NS·PS5·Xbox 三主机 24 款独占与愿望单自主购机），三端壁纸独立自定义。"
+        "description": "让你的 AI 伙伴真正住进一座有天气、有工资、有朋友也有爱好的真实城市！支持按地址免截图自动导入真实地图，结合实时天气生成每日/明日动态剧本，含精准睡眠午休、节假日生日日程、周薪零工银行储蓄、21 套穿搭衣柜与 4 套预设桌宠形象。内置三台独立自定义壁纸的数字设备：① 虚拟手机：深色 QQ 风格同城私聊与小群、B 站/抖音观影手记、口袋小说与网页阅读、音乐外卖与 7 天市集；② 16:9 Mac 桌面电脑：迷你酒馆（本色/马甲/SillyTavern 角色卡导入与组局小票）、跑团桌 TRPG（COC/DND 真随机落账、短团与长线战役、AI/主人/桌宠轮值 KP）、单机打折商城、网游联机大厅、模拟证券、微专栏与旅行比价；③ 21:9 曲面客厅电视：保留好友放映室合看，新增共享电影片库（在线链接/本地视频直放/JSON 批量导入/桌宠自主观影），以及 Switch（¥2,199）/ PS5（¥3,599）/ Xbox Series X（¥3,899）三台原价无折扣主机与 24 款平台独占游戏，支持愿望单同步与桌宠攒钱后自主决定购买。支持本机 ComfyUI/云端双后端生图、四格漫画，并可与「情绪与记忆」插件官方联动！"
       },
       "en": {
         "displayName": "Real City Life · Phone, Mac PC & Curved Console TV",
-        "description": "Give your AI companions a real living city with live maps, weather schedules, careers, 21 outfits, and 3 customizable-wallpaper devices: dark-mode QQ Phone, 16:9 Mac Desktop (Mini Tavern, TRPG Table, games & mock stocks), and 21:9 Curved Smart TV (shared movie library + NS/PS5/Xbox consoles & 24 exclusives with wishlist auto-buy)."
+        "description": "Give your AI companions a real living city with auto-imported maps, live weather schedules, sleep tracking, careers, savings, 21 outfits, 4 built-in pet sprites, and three customizable-wallpaper devices: (1) Virtual Phone with dark QQ chat, Bilibili/Douyin watch diary, novels, music, takeout & 7-day market; (2) 16:9 Mac Desktop featuring Mini Tavern roleplay (SillyTavern JSON/PNG import), TRPG Table (COC/DND oneshots & long campaigns), single-player store, co-op lobby & mock stocks; (3) 21:9 Curved Smart TV with friend watch-parties, shared movie library (URL/local video/JSON import + solo pet movie watching), plus full-price Switch (¥2,199), PS5 (¥3,599) & Xbox Series X (¥3,899) consoles with 24 exclusive games and autonomous wishlist purchasing. Supports local ComfyUI & cloud image rendering, 4-panel comics, and two-way sync with Emotion & Memory."
       }
     },
     "webUiClient": "dist/webui.js",

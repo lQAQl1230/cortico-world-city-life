@@ -1,3 +1,6 @@
+## 5.3.2 Coopanion 商店详情页适配
+- 在 `package.json` 的 `cortico.screenshots` 字段正式注册 3 张三端实机预览图（手机 / 16:9 Mac 电脑 / 21:9 曲面电视），并补全 `cortico.tags` 与详尽中英文商店简介，使 Coopanion 商店详情页完整显示「图片」画廊与全功能介绍。
+
 ## 5.3.1 简介与实机预览更新
 - 重写 Coopanion 插件简介（`README.md`、`package.json`、`describe.json`），系统梳理真实城市地图、动态剧本、三端数字设备、迷你酒馆、跑团桌、电影片库与 NS/PS5/Xbox 主机独占等全部核心玩法。
 - 内置 3 张实机预览图（1. 虚拟手机、2. 16:9 Mac 电脑、3. 21:9 曲面带鱼屏客厅电视），支持 GitHub / npm / Coopanion 直接展示。
