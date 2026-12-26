@@ -19,6 +19,9 @@ import mangAvatar from './assets/pet_mang_avatar.png';
 import { renderDigitalV5Panel } from './digital_v5_panel.ts';
 import { renderComicStudioPanel, type ComicPanelCandidate } from './comic_panel.ts';
 import { renderStarpostBoardPanel } from './starpost_panel.ts';
+import { mountTavernPanel } from './tavern_panel.ts';
+import { mountTrpgPanel } from './trpg_panel.ts';
+import type { PlayHost, Tavern, Trpg } from './play_panel.ts';
 import type { ComicRecord } from '../image_studio.ts';
 import type { StarpostSerializedPost } from '../starpost_board.ts';
 import './style.css';
@@ -877,6 +880,30 @@ const consolePanel: WebUiPanel = {
     `;
 
     const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
+    function playHost<S>(key: string, read: PlayHost<S>['read'], write: PlayHost<S>['write']): PlayHost<S> {
+      const container = document.createElement('section');
+      container.className = key + '-app';
+      container.dataset.panel = key;
+      container.hidden = true;
+      q('#pc-bar').before(container);
+      return { container, signal, read, write, error: message => setBanner(message,true,5000) };
+    }
+    const tavern = mountTavernPanel(playHost<Tavern>('tavern',
+      () => ctx.invoke('tavernSnapshot'),
+      (action,payload) => ctx.invoke('tavernAction',[{ action,payload }])));
+    const trpg = mountTrpgPanel(playHost<Trpg>('trpg',
+      () => ctx.invoke('trpgSnapshot'),
+      (action,payload) => ctx.invoke('trpgAction',[{ action,payload }])));
+    function refreshPlayApps() {
+      if (activeTab === 'digital5') {
+        void tavern.refresh();
+        void trpg.refresh();
+      } else if (activeTab === 'computer') {
+        const key = q('#pc-display').dataset.app;
+        if (key === 'tavern') void tavern.refresh();
+        if (key === 'trpg') void trpg.refresh();
+      }
+    }
     const canvas = q<HTMLCanvasElement>('#cl-canvas');
     const cctx = canvas.getContext('2d')!;
 
@@ -1222,6 +1249,7 @@ const consolePanel: WebUiPanel = {
       });
       renderDigitalV5Panel(state, {
         container: q('#cl-tab-digital5'),
+        playSwitches: { tavern_auto:tavern.bindToggle, trpg_auto:trpg.bindToggle },
         runAction: (action, payload = {}, okMsg = '操作已完成') => callAction('digitalV5Action', [{ action, payload }], okMsg),
         signal,
       });
@@ -1767,6 +1795,7 @@ const consolePanel: WebUiPanel = {
     async function refreshState() {
       state = await ctx.invoke<StateSnapshot>('state');
       renderAll();
+      refreshPlayApps();
     }
 
     let bannerTimer: number | null = null;
@@ -2300,6 +2329,8 @@ const consolePanel: WebUiPanel = {
       career:['职场','M2 7h20v14H2ZM8 7V3h8v4M2 12h20M12 11v3'],
       economy:['钱包','M3 5h18v15H3ZM14 10h7v5h-7Z'],
       desktop:['桌面','M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z'],
+      tavern:['迷你酒馆','M4 4h16l-8 10ZM12 14v6M7 20h10M8 9h8M15 7l4-5'],
+      trpg:['跑团桌','M12 2l9 5v10l-9 5-9-5V7ZM3 7l9 5 9-5M12 12v10M7 13v.1M16 16v.1M18 12v.1'],
       games:['游戏','M8 6h8q4 0 5 8t-5 3l-2-2h-4l-2 2q-6 5-5-3T8 6ZM6 11h4M8 9v4M16 10h.1M18 12h.1'],
       history:['战绩','M5 20V9M12 20V3M19 20V13'],
       port:['存档','M3 3h15l3 3v15H3ZM7 3v6h9V3M8 21v-7h8v7']
@@ -2307,7 +2338,13 @@ const consolePanel: WebUiPanel = {
     function makeMenu(sel:string,keys:string[],go:(k:string)=>void){
       for(const key of keys){
         const b=document.createElement('button');b.type='button';b.dataset.open=key;
-        b.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+apps[key][1]+'"/></svg>';
+        const ns = 'http://www.w3.org/2000/svg';
+        const icon = document.createElementNS(ns,'svg'), path = document.createElementNS(ns,'path');
+        for (const [attr,value] of Object.entries({ 'aria-hidden':'true', viewBox:'0 0 24 24', fill:'none',
+          stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round' })) icon.setAttribute(attr,value);
+        path.setAttribute('d',apps[key][1]);
+        icon.append(path);
+        b.append(icon);
         b.append(key==='settings'&&sel==='#ph-dock'?'我':key==='home'&&sel==='#pc-bar'?'手机':apps[key][0]);
         b.onclick=()=>go(key);q(sel).append(b);
       }
@@ -2332,6 +2369,7 @@ const consolePanel: WebUiPanel = {
       if(['career','economy'].includes(key)){tab(key);return;}
       if(key==='tv'||key==='home'){tab('phone');screen(key);return;}
       q('#pc-display').dataset.app=key;
+      refreshPlayApps();
       q('#pc-tiles').hidden=key!=='desktop';
       q('#pc-display').querySelectorAll<HTMLElement>('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==key);
       q<HTMLDetailsElement>('#pc-port').open=key==='port';
@@ -2339,8 +2377,8 @@ const consolePanel: WebUiPanel = {
     }
     makeMenu('#ph-apps',['video','read','saved','settings','alerts','chat','notes','journal','career','economy','tv','pc'],screen);
     makeMenu('#ph-dock',['home','video','read','settings'],screen);
-    makeMenu('#pc-tiles',['career','economy','games','history','port','tv'],desktop);
-    makeMenu('#pc-bar',['desktop','games','history','port','home'],desktop);
+    makeMenu('#pc-tiles',['career','economy','games','history','port','tv','tavern','trpg'],desktop);
+    makeMenu('#pc-bar',['desktop','games','history','port','tavern','trpg','home'],desktop);
     q('#cl-devices').querySelectorAll('button').forEach(b=>b.onclick=()=>screen(b.dataset.device==='phone'?'home':b.dataset.device!));
     screen('home');desktop('desktop');
     const memo=q<HTMLTextAreaElement>('#cl-note');
@@ -2803,8 +2841,9 @@ const consolePanel: WebUiPanel = {
         activeTab = btn.dataset.tab || 'map';
         if(activeTab==='phone')screen('home');
         if(activeTab==='computer')desktop('desktop');
+        if(activeTab==='digital5')refreshPlayApps();
         root.querySelectorAll<HTMLButtonElement>('.cl-tab').forEach((b) => b.classList.toggle('is-active', b === btn));
-        for (const id of ['map', 'real', 'nest', 'phone', 'computer', 'digital5', 'status', 'settings', 'owner', 'economy', 'transports', 'career']) {
+        for (const id of ['map', 'real', 'nest', 'phone', 'computer', 'digital5', 'status', 'settings', 'owner', 'economy', 'transports', 'career', 'starpost']) {
           q(`#cl-tab-${id}`).hidden = id !== activeTab;
         }
         void renderExtra();
@@ -3119,6 +3158,9 @@ const consolePanel: WebUiPanel = {
     resizeCanvas();
     void refreshState();
     ctx.interval(() => void refreshState(), 20000);
+    ctx.interval(() => {
+      if (activeTab === 'computer' && !document.hidden) refreshPlayApps();
+    }, 5000);
     ctx.interval(() => {
       if (activeTab === 'map' && !document.hidden && state) drawMap();
     }, 100);

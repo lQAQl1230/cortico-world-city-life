@@ -4,6 +4,7 @@
 import type { ToolDef, ToolOutcome } from 'cortico/core/types.ts';
 import type { CityLifeEngine, DailyPlan, LifeBlock, WeatherInfo } from './engine.ts';
 import type { SharedPeer } from './shared_hub.ts';
+import { clean } from './play.ts';
 
 function careerToolHandler(handler: ToolDef['handler']): ToolDef['handler'] {
   return async (args, ctx) => {
@@ -14,6 +15,11 @@ function careerToolHandler(handler: ToolDef['handler']): ToolDef['handler'] {
     }
   };
 }
+
+const textField = { type:'string' } as const;
+const textList = { type:'array', items:textField } as const;
+const targets = { type:'array', items:textField, minItems:1, description:'主人用 owner，室友用 citylife_status 中的实例 ID。' } as const;
+const campaign = { type:'string', enum:['oneshot','campaign'] };
 
 export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
@@ -68,6 +74,49 @@ export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
       },
       required: ['action'],
     },
+  },
+  {
+    name:'city_life_tavern_author', tags:['write','act'],
+    description:'创作迷你酒馆角色卡，传 card_id 仅修订自己的作品。每宠最多 12 张。',
+    parameters:{ type:'object', properties:{
+      card_id:textField, name:textField, tagline:textField, persona:textField, scenario:textField,
+      first_mes:textField, taboos:textList, tags:textList,
+    } },
+  },
+  {
+    name:'city_life_tavern_invite', tags:['write','act'],
+    description:'以自己的身份邀请主人或室友进酒馆。默认本色出演，mask 可用马甲。',
+    parameters:{ type:'object', properties:{
+      card_id:{ type:'string', description:'角色卡编号，默认 cyber_bartender' }, to_ids:targets,
+      play_mode:{ type:'string', enum:['self','mask'] }, message:textField,
+    }, required:['to_ids'] },
+  },
+  {
+    name:'city_life_trpg_author', tags:['write','act'],
+    description:'创作跑团模组，需名称、3 至 5 幕及 1 至 16 条线索。传 module_id 仅修订自己的作品。',
+    parameters:{ type:'object', properties:{
+      module_id:textField, name:textField, ruleset:{ type:'string', enum:['coc','dnd'] }, recommended_mode:campaign,
+      tagline:textField, hook:textField, opening:textField, tags:textList,
+      acts:{ type:'array', items:{ type:'object', properties:{
+        title:textField, scene:textField, suggested_skill:textField, dc_or_mod:{ type:'integer' },
+      }, required:['title','scene'] } },
+      clues:{ type:'array', items:{ type:'object', properties:{
+        clue_id:textField, title:textField, detail:textField, misleading:{ type:'boolean' },
+      }, required:['title','detail'] } },
+    } },
+  },
+  {
+    name:'city_life_trpg_invite', tags:['write','act'],
+    description:'以自己的身份邀请主人或室友跑团，默认 AI 主持短团。',
+    parameters:{ type:'object', properties:{
+      module_id:{ type:'string', description:'模组编号，默认 power_outage' }, to_ids:targets, campaign_mode:campaign,
+      kp_mode:{ type:'string', enum:['ai','owner','pet'] }, kp_id:textField, message:textField,
+    }, required:['to_ids'] },
+  },
+  {
+    name:'city_life_update_owner_state', tags:['write','act'],
+    description:'依据主人明确告知的近况更新合租屋主人位置或状态，只写简短概况。',
+    parameters:{ type:'object', properties:{ location:textField, status:textField } },
   },
   {
     name: 'citylife_memory',
@@ -142,7 +191,31 @@ export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
 ];
 
 export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
+  const tableTool = (app: 'tavern'|'trpg', author: boolean) => careerToolHandler(async args => {
+    const data = { ...args };
+    if (!author) {
+      // Invite sender and author are always the current instance, never model-provided IDs.
+      delete data.from_id;
+      if (app === 'tavern') data.card_id ??= 'cyber_bartender';
+      else data.module_id ??= 'power_outage';
+    }
+    const res = app === 'tavern'
+      ? await engine.runTavernAction(author ? 'author_pet_card' : 'create_invite',data)
+      : await engine.runTrpgAction(author ? 'author_pet_module' : 'create_invite',data);
+    const { card_id,module_id,invite_id } = res.result as Record<string,unknown>;
+    return JSON.stringify({ ok:true, card_id,module_id,invite_id });
+  });
   const byName: Record<string, ToolDef['handler']> = {
+    city_life_tavern_author: tableTool('tavern',true),
+    city_life_tavern_invite: tableTool('tavern',false),
+    city_life_trpg_author: tableTool('trpg',true),
+    city_life_trpg_invite: tableTool('trpg',false),
+    city_life_update_owner_state: careerToolHandler(async args => {
+      const name = [clean(args.location ?? '',24),clean(args.status ?? args.state ?? '',24)].filter(Boolean).join(' · ');
+      if (!name) throw Error('请填写主人位置或状态');
+      engine.homeAction('owner',{ name });
+      return '已更新主人近况';
+    }),
     citylife_career: careerToolHandler(async (args) => {
       const jobId = String(args.job_id ?? '');
       switch (args.action) {
@@ -195,7 +268,7 @@ export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
         lines.push(`明日剧本（${tm.date}）：${tm.blocks.map((b) => `${b.start_at.slice(11, 16)} ${b.poi_name}`).join(' → ')}`);
       }
       const peers = (snap.sharedPeers as SharedPeer[]).map((peer) => ({
-        name: peer.characterName, location: peer.currentPoi.name, activity: peer.currentActivity, online: peer.online,
+        id: peer.instanceId, name: peer.characterName, location: peer.currentPoi.name, activity: peer.currentActivity, online: peer.online,
       }));
       lines.push(`shared_peers: ${JSON.stringify(peers)}`);
       return lines.join('\n');

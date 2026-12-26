@@ -658,3 +658,134 @@
 .cl-d5-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 8px; background: rgba(100,134,108,0.06); font-size: 13px; }
 .cl-d5-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .cl-d5-toggles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 6px 10px; padding-top: 6px; border-top: 1px dashed #dce3d8; }
+
+/* Virtual desktop · Mini Tavern and TRPG */
+#pc-display { min-width:0 }
+#pc-display #pc-bar { flex-wrap:wrap }
+#pc-display #pc-bar button { flex:1 1 64px }
+#pc-display #pc-tiles [data-open=tavern] svg { background:linear-gradient(145deg,#db9c52,#713c27) }
+#pc-display #pc-tiles [data-open=trpg] svg { background:linear-gradient(145deg,#6FA8A0,#253e50) }
+.tavern-app {
+  --ink:#f5e8d2; --muted:#c8b397; --line:#654835; --accent:#edbc79; --hot:#f9dca9;
+  --card:#2a1c16ed; --well:#1c130f; --wash:#402c20; --edge:14px;
+  background:radial-gradient(ellipse at 18% 0,#96562955,transparent 43%),
+    repeating-linear-gradient(177deg,#351f15 0 5px,#3b2418 6px 8px,#321f16 9px 13px);
+}
+.trpg-app {
+  --ink:#E8E2D6; --muted:#a8bbbf; --line:#354951; --accent:#6FA8A0; --hot:#9fd6ce;
+  --card:#17232deb; --well:#101820; --wash:#223841; --edge:6px;
+  background-color:#101820;
+  background-image:linear-gradient(#6fa8a00b 1px,transparent 1px),linear-gradient(90deg,#6fa8a00b 1px,transparent 1px);
+  background-size:22px 22px;
+  font-variant-numeric:tabular-nums;
+}
+#pc-display :is(.tavern-app,.trpg-app) {
+  container-type:inline-size;
+  color:var(--ink); font:14px/1.6 system-ui,sans-serif; border-radius:var(--edge);
+  border:1px solid var(--line); padding:clamp(8px,1.6vw,18px); overflow-wrap:anywhere;
+}
+:is(.tavern-app,.trpg-app) * { min-width:0; max-width:100%; box-sizing:border-box }
+:is(.tavern-app,.trpg-app) :is(h3,h4,p) { color:inherit; margin:4px 0; line-height:1.55 }
+:is(.tavern-app,.trpg-app) h3 { font-size:17px; margin-right:auto; letter-spacing:.045em }
+.tavern-app h3 { font:600 19px/1.55 Georgia,"Songti SC",SimSun,serif }
+:is(.tavern-app,.trpg-app) > .play-row h3 { color:var(--hot); font-size:22px }
+:is(.tavern-app,.trpg-app) h4 { color:var(--hot); font-size:14px }
+:is(.tavern-app,.trpg-app) small { display:block; color:var(--muted); font-size:12px; line-height:1.65 }
+:is(.tavern-app,.trpg-app) p { white-space:pre-wrap }
+:is(.tavern-app,.trpg-app) summary { cursor:pointer; padding:5px 0; font-weight:600; color:var(--hot) }
+:is(.tavern-app,.trpg-app) .play-status:not(:empty) { padding:6px 0; color:var(--hot) }
+:is(.tavern-app,.trpg-app) .play-status.play-error { color:#ffc2b5 }
+:is(.tavern-app,.trpg-app) .play-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; align-content:start }
+:is(.tavern-app,.trpg-app) .play-row { display:flex; align-items:center; gap:7px 10px; flex-wrap:wrap }
+:is(.tavern-app,.trpg-app) > .play-row { margin-bottom:10px }
+:is(.tavern-app,.trpg-app) .play-card {
+  background:var(--card); border:1px solid var(--line); border-radius:var(--edge); padding:12px;
+}
+:is(.tavern-app,.trpg-app) .play-desk { display:grid; grid-template-columns:minmax(220px,30%) minmax(0,1fr); gap:10px; align-items:start }
+:is(.tavern-app,.trpg-app) .play-shelf { max-height:580px; overflow:auto; padding-right:5px; scrollbar-color:var(--line) transparent }
+:is(.tavern-app,.trpg-app) .play-entry { margin-bottom:8px }
+:is(.tavern-app,.trpg-app) .play-entry .play-row { margin-top:5px; gap:5px }
+:is(.tavern-app,.trpg-app) .play-used { display:block; width:100%; white-space:normal; overflow-wrap:anywhere; margin-top:8px }
+#pc-display :is(.tavern-app,.trpg-app) label {
+  display:inline-flex; align-items:center; flex-wrap:wrap; gap:7px; color:inherit; cursor:pointer;
+}
+#pc-display :is(.tavern-app,.trpg-app) :is(input,select,textarea,button) {
+  font:inherit; color:var(--ink); background:var(--well); border:1px solid var(--line); border-radius:var(--edge);
+  min-height:36px; padding:6px 10px; height:auto; margin:0; white-space:normal; overflow-wrap:anywhere;
+}
+#pc-display :is(.tavern-app,.trpg-app) :is(input[type=text],textarea,select) { display:block; width:100%; flex:1 1 140px }
+#pc-display :is(.tavern-app,.trpg-app) textarea { resize:vertical; white-space:pre-wrap; min-height:68px }
+#pc-display :is(.tavern-app,.trpg-app) :is(input,textarea)::placeholder { color:var(--muted); opacity:1 }
+#pc-display :is(.tavern-app,.trpg-app) input[type=number] {
+  width:78px; flex:0 0 78px; padding:4px 6px; text-align:center; font:14px/1.4 Consolas,monospace; appearance:auto;
+}
+#pc-display :is(.tavern-app,.trpg-app) input[type=checkbox] {
+  appearance:auto; width:17px; height:17px; min-height:17px; flex:0 0 17px; padding:0; accent-color:var(--accent);
+}
+#pc-display :is(.tavern-app,.trpg-app) button { cursor:pointer; background:var(--wash); font-weight:600 }
+#pc-display :is(.tavern-app,.trpg-app) button:hover { border-color:var(--accent) }
+#pc-display :is(.tavern-app,.trpg-app) :is(.play-primary,button[aria-pressed=true]) {
+  color:var(--well); background:var(--accent); border-color:var(--accent);
+}
+#pc-display :is(.tavern-app,.trpg-app) button.play-pick {
+  display:block; text-align:left; width:100%; background:var(--well); padding:10px; color:var(--ink);
+}
+#pc-display :is(.tavern-app,.trpg-app) button.play-pick[aria-pressed=true] {
+  border-color:var(--accent); background:var(--wash); box-shadow:inset 3px 0 var(--accent);
+}
+#pc-display :is(.tavern-app,.trpg-app) .play-entry > .play-row button { font-size:12px; padding:3px 8px; min-height:28px }
+#pc-display :is(.tavern-app,.trpg-app) button.play-danger { color:#f3b4a8; background:transparent }
+:is(.tavern-app,.trpg-app) :disabled { opacity:.55; cursor:default }
+:is(.tavern-app,.trpg-app) :focus-visible { outline:2px solid var(--hot); outline-offset:1px }
+:is(.tavern-app,.trpg-app) .play-tag {
+  color:var(--hot); background:var(--wash); border:1px solid var(--line); border-radius:var(--edge);
+  font:600 12px/1.5 system-ui,sans-serif; padding:2px 7px;
+}
+:is(.tavern-app,.trpg-app) progress { display:block; appearance:none; border:none; width:100%; height:4px; accent-color:var(--accent) }
+:is(.tavern-app,.trpg-app) progress::-webkit-progress-bar { background:var(--line) }
+:is(.tavern-app,.trpg-app) progress::-webkit-progress-value { background:var(--accent) }
+:is(.tavern-app,.trpg-app) .play-card > select { margin:6px 0 10px }
+:is(.tavern-app,.trpg-app) .play-log {
+  max-height:390px; overflow:auto; background:var(--well); padding:10px;
+  border-radius:var(--edge); scrollbar-color:var(--line) transparent; color:var(--ink);
+}
+.tavern-app .tav-bubble { border-left:2px solid var(--line); padding:5px 10px; margin-bottom:6px }
+.tavern-app .tav-bubble b { color:var(--accent); font-size:12px }
+.tavern-app .tav-mine { margin-left:8%; background:var(--wash); border-left-color:var(--accent); border-radius:0 10px 10px 0 }
+:is(.tavern-app,.trpg-app) .play-archive { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr)); gap:12px; align-items:start }
+:is(.tavern-app,.trpg-app) .play-paper {
+  background:var(--paper); color:var(--print); padding:18px 14px; line-height:1.7;
+  mask:linear-gradient(#000 0 0) center / 100% calc(100% - 10px) no-repeat,
+    conic-gradient(from 135deg at 50% 0,#000 90deg,transparent 0) top / 10px 6px repeat-x,
+    conic-gradient(from -45deg at 50% 100%,#000 90deg,transparent 0) bottom / 10px 6px repeat-x;
+}
+.tavern-app .play-paper { --paper:#f5e2bc; --print:#422c19; font-family:Georgia,"Songti SC",SimSun,serif }
+.trpg-app .play-paper { --paper:#E8E2D6; --print:#182f38; border-left:5px solid #6FA8A0 }
+:is(.tavern-app,.trpg-app) .play-paper > .play-row { justify-content:space-between; padding-bottom:6px; border-bottom:1px dashed currentColor }
+:is(.tavern-app,.trpg-app) .play-paper :is(small,summary,h4) { color:var(--print) }
+:is(.tavern-app,.trpg-app) .play-paper > details { margin-top:8px; border-top:1px dashed currentColor }
+.trpg-app :is(code,.trpg-grade,.play-tag) { font-family:Consolas,"Courier New",monospace; font-variant-numeric:tabular-nums }
+.trpg-app code { display:block; font-size:12px; overflow-wrap:anywhere; white-space:normal }
+.trpg-app .play-inset { display:flex; flex-wrap:wrap; gap:8px; padding:9px; background:var(--well); border:1px solid var(--line); border-radius:5px; margin:5px 0 }
+.trpg-app .play-inset > b { width:100% }
+.trpg-app .trpg-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(175px,100%),1fr)); gap:8px }
+.trpg-app progress.san { --accent:#9eaccb }
+.trpg-app .trpg-line { padding:7px 0; border-bottom:1px solid var(--line) }
+.trpg-app .trpg-line b { font-size:12px; color:var(--hot) }
+.trpg-app .trpg-check { background:#1b303d; color:#E8E2D6; border-left:3px solid var(--grade); padding:9px; margin:6px 0 }
+.trpg-app .trpg-check > code { color:#bdcdd3; margin-top:5px }
+.trpg-app .trpg-check small { color:#ffa59a }
+.trpg-app .trpg-grade { padding:2px 7px; border:1px solid currentColor; border-radius:3px; color:var(--grade); margin-left:auto }
+.trpg-app [data-grade=crit_success] { --grade:#83f5df }
+.trpg-app [data-grade=hard_success] { --grade:#96c9ff }
+.trpg-app [data-grade=success] { --grade:#bfdbd1 }
+.trpg-app [data-grade=fail] { --grade:#e0bbac }
+.trpg-app [data-grade=crit_fail] { --grade:#ff8b93 }
+.trpg-app .trpg-pin { background:#d2ddd7; color:#142831; padding:12px 10px 6px; border-top:3px solid #6FA8A0 }
+.trpg-app .trpg-pin::before { content:""; display:inline-block; width:8px; height:8px; background:#35645f; border-radius:50%; margin-right:8px }
+@container (max-width:680px) {
+  :is(.tavern-app,.trpg-app) .play-desk { grid-template-columns:minmax(0,1fr) }
+  :is(.tavern-app,.trpg-app) .play-shelf { max-height:215px }
+  :is(.tavern-app,.trpg-app) .play-card { padding:9px }
+  :is(.tavern-app,.trpg-app) > .play-row h3 { width:100% }
+}

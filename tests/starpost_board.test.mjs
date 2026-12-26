@@ -48,7 +48,8 @@ test('Private StarPost listening board: silent default, max 2 listeners, wax-sea
     assert.equal(snap.starpost_board.posts[0].pinned, true);
 
     await eng2.runStarpostAction('post', { content: '晒了会儿太阳很舒服', mood_tag: '开心事', allow_idle_check: true });
-    const nextDay = new Date('2026-12-26T14:30:00+08:00');
+    const nextDay = new Date(snap.date + 'T14:30:00+08:00');
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
     assert.equal(eng2.checkStarpostOnIdle(nextDay), true);
     assert.equal(eng2.checkStarpostOnIdle(nextDay), false); // Capped 1/day
   } finally {

@@ -10,6 +10,11 @@ import { CityLifeWorld } from './world.ts';
 
 const DESCRIBE: WorldDescribe = {
   tools: describeTools(CITY_LIFE_TOOL_DECLS, {
+    city_life_tavern_author: { zh:'创作或修订自己的迷你酒馆角色卡。', en:'Create or revise your own tavern character cards.' },
+    city_life_tavern_invite: { zh:'邀请主人或室友到迷你酒馆。', en:'Invite the owner or roommates to the tavern.' },
+    city_life_trpg_author: { zh:'创作或修订自己的跑团模组。', en:'Create or revise your own tabletop adventures.' },
+    city_life_trpg_invite: { zh:'邀请主人或室友参加跑团。', en:'Invite the owner or roommates to a tabletop adventure.' },
+    city_life_update_owner_state: { zh:'记录主人告知的位置或状态。', en:'Record the location or status shared by the owner.' },
     citylife_status: {
       zh: '查看桌宠当前所在城市、天气、此时此刻行程、下一站安排、零花钱余额及同城伙伴。',
       en: 'Reads the current city, weather, active life block, next plan, wallet balance, and local companions.',

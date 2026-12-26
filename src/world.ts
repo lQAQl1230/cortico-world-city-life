@@ -425,6 +425,21 @@ export class CityLifeWorld implements World {
         this.engine.saveTransports(payload.transports ?? []);
         return { ok: true, state: this.engine.getStateSnapshot() };
       }
+      case 'tavernSnapshot':
+      case 'trpgSnapshot': {
+        const cid = String((args[0] as { cid?:string })?.cid ?? '');
+        return method === 'tavernSnapshot' ? this.engine.tavernSnapshot(cid) : this.engine.trpgSnapshot(cid);
+      }
+      case 'tavernAction':
+      case 'trpgAction': {
+        const { action, payload, ...flat } = (args[0] ?? {}) as Record<string,unknown>;
+        const data = (payload ?? flat) as Record<string,unknown>;
+        const tavern = method === 'tavernAction';
+        const res = tavern ? await this.engine.runTavernAction(String(action),data)
+          : await this.engine.runTrpgAction(String(action),data);
+        const snapshot = tavern ? this.engine.tavernSnapshot() : this.engine.trpgSnapshot();
+        return { ...res, snapshot, state:{ ...this.engine.getStateSnapshot(), [tavern ? 'tavern' : 'trpg']:snapshot } };
+      }
       case 'digitalV5Action': {
         const payload = (args[0] ?? {}) as { action?: string; payload?: Record<string, unknown> };
         const res = await this.engine.runDigitalV5(String(payload.action ?? ''), payload.payload ?? {});

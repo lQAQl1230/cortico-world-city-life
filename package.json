@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.1.0",
+  "version": "5.2.0",
   "author": "QAQ",
   "type": "module",
-  "description": "给伙伴安排一座真正可以生活的城市！v5.1.0 重磅升级：中国法定节假日自动放假、双后端生图（本地 ComfyUI + 云端 OpenAI 兼容/GPT 生图）与四维防同质化构图、分角色每日/每周原子配额、四格回忆漫画册（支持 0% 遮挡框外跨边气泡、2×2/1×4 排版与高清 PNG 导出）、以及 100% 纯本地「星邮树洞」专属倾听信箱（仅主人发帖、伙伴空闲时悄悄留一句暖心小纸条、晚安留灯与未来时光信件）。全面保留电脑 2.0、4 只预设形象、睡眠状态与情绪记忆 1.6.0 联动。欢迎加入 QQ 群 939220341 交流玩法！",
+  "description": "给伙伴安排一座真正可以生活的城市！v5.2.0 在虚拟电脑新增迷你酒馆和跑团桌。用共用角色卡即兴演戏，收集散场小票，或与桌宠一起跑 COC / DND 短团与长线战役，回看骰果与结团战报。保留同城放映、四格回忆漫画、星邮树洞与情绪记忆联动。欢迎加入 QQ 群 939220341 交流玩法！",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -31,15 +31,15 @@
   "cortico": {
     "kind": "world",
     "api": 6,
-    "displayName": "真实城市生活：城市日程·电脑 2.0·同城放映",
+    "displayName": "真实城市生活 · 迷你酒馆与跑团桌",
     "locales": {
       "zh": {
-        "displayName": "真实城市生活：城市日程·四格漫画·星邮树洞",
-        "description": "给伙伴安排一座真正可以生活的城市！v5.1.0 新增法定节假日自动放假、本地 ComfyUI / 云端 GPT 双后端生图与四维防同质化构图、四格回忆漫画册（0% 遮挡框外跨边气泡 + 高清 PNG 导出）、以及 100% 纯本地「星邮树洞」倾听信箱（仅主人发帖、伙伴空闲时悄悄留一句话、晚安留灯与未来时光信件）。全面联动情绪与记忆 1.6.0。欢迎加入 QQ 群 939220341！"
+        "displayName": "真实城市生活 · 迷你酒馆与跑团桌",
+        "description": "给伙伴安排一座真正可以生活的城市！v5.2.0 在虚拟电脑新增迷你酒馆和跑团桌。用共用角色卡即兴演戏，收集散场小票，或与桌宠一起跑 COC / DND 短团与长线战役，回看骰果与结团战报。保留同城放映、四格回忆漫画、星邮树洞与情绪记忆联动。欢迎加入 QQ 群 939220341 交流玩法！"
       },
       "en": {
-        "displayName": "Real City Life: Daily Life, 4-Koma Comics & StarPost",
-        "description": "Give your companion a living city! v5.1.0 adds statutory public holiday days off, dual-backend image generation (local ComfyUI + cloud OpenAI-compatible/GPT) with 4D anti-homogenization framing & per-character quotas, a Four-Panel Memory Comic album (0%-occlusion cross-border manga speech bubbles + HD PNG export), and a 100% local private StarPost Listening Box (owner-only notes, gentle night lamp, wax-sealed future letters, and single-line companion idle replies). Links with Emotion & Memory 1.6.0. QQ group 939220341."
+        "displayName": "Real City Life · Mini Tavern & TRPG Table",
+        "description": "Give your companion a living city! In v5.2.0, open Mini Tavern on the virtual PC to share character cards, roleplay and replay scenes. At the TRPG Table, run COC or DND one-shots and campaigns with companions, inspect dice rolls and revisit session reports. Includes shared screenings, four-panel comics, StarPost and Emotion & Memory integration. QQ group 939220341."
       }
     },
     "webUiClient": "dist/webui.js",

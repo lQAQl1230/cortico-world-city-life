@@ -176,6 +176,8 @@ import {
   serializeStarpost,
   type StarpostPost,
 } from './starpost_board.ts';
+import { PlayStore, type App } from './play_store.ts';
+import { templates, type EchoKind, type Input, type Rng } from './play.ts';
 
 interface PersistedState {
   digitalV5?: DigitalV5State;
@@ -2278,6 +2280,14 @@ export class CityLifeEngine {
       await this.generatePlan(this.tomorrowStr());
     }
     this.syncSharedCity(now);
+    try {
+      const store = this.playStore(now);
+      for (const app of ['tavern','trpg'] as const) this.deliverPlayFeedback(store.claimPending(app));
+      const c = this.dailyLifeContext(now);
+      if (c.enabled && c.home && !c.busy && !this.state.living?.health?.sick && !this.phoneContext(now).p.leisure) {
+        this.playOnPc(now);
+      }
+    } catch { /* A busy shared table must not block other background activities. */ }
     if(!this.phoneStopped) await this.phoneTick(new Date());
   }
 
@@ -3648,6 +3658,67 @@ export class CityLifeEngine {
     return true;
   }
 
+  private playStore(now = new Date()) {
+    const cfg = this.getCfg();
+    const room = cfg.enableSharedCity === false ? '' : safeSharedRoomId(cfg.sharedRoomId);
+    const root = room ? join(this.sharedHubRoot,room) : this.dataDir;
+    const cid = this.sharedHub.instanceId;
+    const peers = room ? this.sharedHub.read(room,now) : [];
+    const names = Object.fromEntries(peers.map(p => [p.instanceId,p.characterName]));
+    names.owner = '主人';
+    names[cid] = cfg.characterName || '小伴';
+    return new PlayStore(join(root,'play-v520'),{
+      cid, names, day:dateStrInTz(now,this.timezone), now:now.toISOString(),
+      peers:peers.filter(p => p.online).map(p => p.instanceId),
+    });
+  }
+
+  tavernSnapshot(cid = '', now = new Date()) { return this.playStore(now).tavernSnapshot(cid); }
+  trpgSnapshot(cid = '', now = new Date()) { return this.playStore(now).trpgSnapshot(cid); }
+
+  private deliverPlayFeedback(jobs: EchoKind[]) {
+    for (const kind of jobs) {
+      const [event,reason,...axes] = templates[kind];
+      const deltas: EmotionDelta[] = axes.map(axis => ({
+        axis, dir:kind === 'fumble' && axis === 'calmness' ? 'down' : 'up', tier:'low',
+      }));
+      void this.pushEmotionLifeEvent(event,reason,deltas,reason).catch(() => {});
+    }
+  }
+
+  private playAction(app: App, action: string, payload: Input, now: Date, rng?: Rng) {
+    const key = action.replace(/[A-Z]/g, ch => '_' + ch.toLowerCase());
+    if (key === 'claim') throw Error('未知桌局操作');
+    const pc = this.state.living?.computer;
+    if (key === 'run_autonomy' && (this.getCfg().enableAiAutonomy === false || this.getCfg().enableDailyLife === false ||
+        pc?.enabled === false || pc?.session || this.getSleepState(now).is_sleeping)) {
+      return { ok:true, message:'暂停自主行动', result:{ acted:false, reason:'disabled' } };
+    }
+    const { result,jobs } = this.playStore(now).commit(app,key,payload,rng);
+    this.deliverPlayFeedback(jobs);
+    return { ok:true, message:app === 'tavern' ? '酒馆操作已完成' : '跑团操作已完成', result };
+  }
+
+  async runTavernAction(action: string, payload: Input = {}, opts: { now?:Date } = {}) {
+    return this.playAction('tavern',action,payload,opts.now ?? new Date());
+  }
+  async runTrpgAction(action: string, payload: Input = {}, opts: { now?:Date; rng?:Rng } = {}) {
+    return this.playAction('trpg',action,payload,opts.now ?? new Date(),opts.rng);
+  }
+
+  private playOnPc(now: Date) {
+    const apps: App[] = Math.floor(now.getTime()/180000) % 2 ? ['trpg','tavern'] : ['tavern','trpg'];
+    for (const app of apps) {
+      const { result } = this.playAction(app,'run_autonomy',{},now);
+      const outcome = result as { acted:boolean; summary:string };
+      if (outcome.acted) {
+        this.ensureDigitalV5().autonomy.last_summary = outcome.summary;
+        this.save();
+        return { message:outcome.summary, result };
+      }
+    }
+  }
+
   private ensureDigitalV5(): DigitalV5State {
     if (!this.state.digitalV5) {
       this.state.digitalV5 = createDefaultDigitalV5();
@@ -3693,6 +3764,7 @@ export class CityLifeEngine {
           void this.pushEmotionLifeEvent(eventType, reason, mapped, note, soothing, lifeTag).catch(() => {});
         },
         isSleeping: () => this.getSleepState(now).is_sleeping,
+        playTable: () => this.playOnPc(now),
         peerNames: () => this.sharedPeers.filter((p) => p.online).map((p) => p.characterName).filter(Boolean),
         nowIso,
         fetcher: opts.fetcher,

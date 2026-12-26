@@ -270,7 +270,7 @@ test('CityLifeWorld complies with Cortico manifest, dryMountWorld, and describe 
       restart: async () => {},
     });
     assert.ok(world instanceof CityLifeWorld);
-    assert.equal(world.tools().length, 9);
+    assert.equal(world.tools().length, 14);
     const vars = world.envPromptVars();
     assert.ok(vars['citylife.city']);
     assert.equal(vars['citylife.peers'], '暂无其他同城伙伴在线');

@@ -130,6 +130,271 @@
       }
     },
     {
+      "name": "city_life_tavern_author",
+      "description": "创作迷你酒馆角色卡，传 card_id 仅修订自己的作品。每宠最多 12 张。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tagline": {
+            "type": "string"
+          },
+          "persona": {
+            "type": "string"
+          },
+          "scenario": {
+            "type": "string"
+          },
+          "first_mes": {
+            "type": "string"
+          },
+          "taboos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "tags": [
+        "write",
+        "act"
+      ],
+      "summary": {
+        "zh": "创作或修订自己的迷你酒馆角色卡。",
+        "en": "Create or revise your own tavern character cards."
+      }
+    },
+    {
+      "name": "city_life_tavern_invite",
+      "description": "以自己的身份邀请主人或室友进酒馆。默认本色出演，mask 可用马甲。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "card_id": {
+            "type": "string",
+            "description": "角色卡编号，默认 cyber_bartender"
+          },
+          "to_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "主人用 owner，室友用 citylife_status 中的实例 ID。"
+          },
+          "play_mode": {
+            "type": "string",
+            "enum": [
+              "self",
+              "mask"
+            ]
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_ids"
+        ]
+      },
+      "tags": [
+        "write",
+        "act"
+      ],
+      "summary": {
+        "zh": "邀请主人或室友到迷你酒馆。",
+        "en": "Invite the owner or roommates to the tavern."
+      }
+    },
+    {
+      "name": "city_life_trpg_author",
+      "description": "创作跑团模组，需名称、3 至 5 幕及 1 至 16 条线索。传 module_id 仅修订自己的作品。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ruleset": {
+            "type": "string",
+            "enum": [
+              "coc",
+              "dnd"
+            ]
+          },
+          "recommended_mode": {
+            "type": "string",
+            "enum": [
+              "oneshot",
+              "campaign"
+            ]
+          },
+          "tagline": {
+            "type": "string"
+          },
+          "hook": {
+            "type": "string"
+          },
+          "opening": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "acts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "scene": {
+                  "type": "string"
+                },
+                "suggested_skill": {
+                  "type": "string"
+                },
+                "dc_or_mod": {
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "title",
+                "scene"
+              ]
+            }
+          },
+          "clues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "clue_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "detail": {
+                  "type": "string"
+                },
+                "misleading": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "title",
+                "detail"
+              ]
+            }
+          }
+        }
+      },
+      "tags": [
+        "write",
+        "act"
+      ],
+      "summary": {
+        "zh": "创作或修订自己的跑团模组。",
+        "en": "Create or revise your own tabletop adventures."
+      }
+    },
+    {
+      "name": "city_life_trpg_invite",
+      "description": "以自己的身份邀请主人或室友跑团，默认 AI 主持短团。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "module_id": {
+            "type": "string",
+            "description": "模组编号，默认 power_outage"
+          },
+          "to_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "description": "主人用 owner，室友用 citylife_status 中的实例 ID。"
+          },
+          "campaign_mode": {
+            "type": "string",
+            "enum": [
+              "oneshot",
+              "campaign"
+            ]
+          },
+          "kp_mode": {
+            "type": "string",
+            "enum": [
+              "ai",
+              "owner",
+              "pet"
+            ]
+          },
+          "kp_id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "to_ids"
+        ]
+      },
+      "tags": [
+        "write",
+        "act"
+      ],
+      "summary": {
+        "zh": "邀请主人或室友参加跑团。",
+        "en": "Invite the owner or roommates to a tabletop adventure."
+      }
+    },
+    {
+      "name": "city_life_update_owner_state",
+      "description": "依据主人明确告知的近况更新合租屋主人位置或状态，只写简短概况。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "write",
+        "act"
+      ],
+      "summary": {
+        "zh": "记录主人告知的位置或状态。",
+        "en": "Record the location or status shared by the owner."
+      }
+    },
+    {
       "name": "citylife_memory",
       "description": "Record a meaningful city-life memory note about a visited spot, outing, or mood.",
       "parameters": {

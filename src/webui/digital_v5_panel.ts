@@ -7,6 +7,7 @@ export interface DigitalV5PanelDeps {
   container: HTMLElement;
   runAction: (action: string, payload?: Record<string, unknown>, okMsg?: string) => Promise<boolean>;
   signal: AbortSignal;
+  playSwitches: Record<'tavern_auto' | 'trpg_auto', (input: HTMLInputElement) => void>;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -173,6 +174,15 @@ function renderStocksAndAutonomyCard(d5: any, deps: DigitalV5PanelDeps): HTMLEle
     }, { signal: deps.signal });
     lbl.append(cb, label);
     toggleGrid.append(lbl);
+  }
+  for (const key of ['tavern_auto','trpg_auto'] as const) {
+    const label = el('label','cl-check');
+    const cb = el('input');
+    cb.type = 'checkbox';
+    cb.name = key;
+    deps.playSwitches[key](cb);
+    label.append(cb,key === 'tavern_auto' ? '自主游玩迷你酒馆' : '自主游玩跑团桌');
+    toggleGrid.append(label);
   }
   card.append(qBox, pBox, toggleGrid);
   return card;

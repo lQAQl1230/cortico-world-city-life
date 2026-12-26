@@ -38,9 +38,9 @@ function setup(t, config = {}) {
   return { dir, requests, engine: new CityLifeEngine(dir, () => cfg, undefined, { sharedHubDir: join(dir, 'hub') }) };
 }
 
-test('manifest matches all nine localized tools and the source prompt', () => {
+test('manifest matches all fourteen localized tools and the source prompt', () => {
   const manifest = JSON.parse(readFileSync(new URL('../describe.json', import.meta.url), 'utf8'));
-  assert.equal(manifest.tools.length, 9);
+  assert.equal(manifest.tools.length, 14);
   assert.deepEqual(manifest.tools, CITY_LIFE.describe.tools);
   for (const tool of manifest.tools) {
     assert.ok(tool.summary.zh && tool.summary.en && tool.parameters.properties, tool.name);

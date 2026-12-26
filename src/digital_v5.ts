@@ -407,6 +407,7 @@ export interface DigitalV5Host {
   changeWallet: (delta: number, note: string) => void;
   emitEmotion: (eventType: string, reason: string, deltas: Array<{ axis: string; dir: 'up' | 'down'; tier: 'low' | 'mid' | 'high' }>, note: string, lifeTag: string, soothing?: boolean) => void;
   isSleeping: () => boolean;
+  playTable?: () => { message: string; result: unknown } | undefined;
   peerNames: () => string[];
   nowIso: string;
   fetcher?: (nowIso: string) => Promise<Record<string, StockQuote>>;
@@ -753,7 +754,7 @@ export async function runDigitalV5Action(host: DigitalV5Host, action: string, pa
         return r;
       }
     }
-    return { message: '今日电脑自主次数已安排完毕' };
+    return host.playTable?.() ?? { message: '今日电脑自主次数已安排完毕' };
   }
 
   throw new Error(`未知的数字生活操作：${action}`);
