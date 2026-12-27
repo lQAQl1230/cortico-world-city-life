@@ -35,6 +35,7 @@ const DESCRIBE: WorldDescribe = {
       zh: '记录一条关于去过地点、同城互动或心情随笔的长期记忆。',
       en: 'Records a concise city-life memory note about a location, relation, or mood.',
     },
+    city_life_send_sticker: {"zh":"根据对话情绪挑选库存表情，发送到当前聊天或虚拟 QQ。","en":"Send a matching saved sticker to the current chat or virtual QQ."},
     citylife_photo: {
       zh: '获取当前生活场景缓存图，或在开关允许时调用本地 ComfyUI 生成一张照片发出。',
       en: 'Returns a cached or freshly rendered ComfyUI scene photo for the active schedule block.',

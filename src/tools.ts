@@ -23,6 +23,11 @@ const campaign = { type:'string', enum:['oneshot','campaign'] };
 
 export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
+    name:'city_life_send_sticker',tags:['write'],
+    description:'按情绪分类、关键词或对话内容发送库存表情，默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。',
+    parameters:{type:'object',properties:{category:{type:'string'},query:{type:'string'},text:{type:'string'},to_cid:{type:'string'}}},
+  },
+  {
     name: 'citylife_status',
     tags: ['read', 'snapshot'],
     description: 'Read current city weather, active schedule, next plan, wallet balance, and local companions.',
@@ -324,6 +329,7 @@ export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
       return `已记下一条生活记忆（${saved.category}）：${saved.summary}`;
     },
 
+    city_life_send_sticker: async args=>engine.stickerTool(args),
     citylife_photo: async (args): Promise<string | ToolOutcome> => {
       const plan = await engine.ensureTodayPlan();
       const snap = engine.getStateSnapshot();

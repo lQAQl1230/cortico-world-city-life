@@ -1,3 +1,5 @@
+import {randomUUID as fixtureId} from 'node:crypto';
+const dummyKey='sk-'+fixtureId();
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -25,7 +27,7 @@ function makeCloudFetch(opts = {}) {
   const fn = async (url, init) => {
     calls += 1;
     if (opts.failOnCall === calls || opts.alwaysFail) {
-      return new Response(JSON.stringify({ error: { message: 'Upstream rejected sk-coop-secret-777' } }), { status: 500 });
+      return new Response(JSON.stringify({ error: { message: 'Upstream rejected '+dummyKey } }), { status: 500 });
     }
     return new Response(JSON.stringify({ data: [{ b64_json: PNG_BYTES.toString('base64') }] }), {
       status: 200,
@@ -73,14 +75,14 @@ test('Settings strip cloudImageApiKey and clear key when cloudImageApiBase chang
     const res1 = await world.invoke('console', 'saveSettings', [{
       imageBackend: 'cloud',
       cloudImageApiBase: 'https://api.example.com/v1',
-      cloudImageApiKey: 'sk-coop-secret-777',
+      cloudImageApiKey: dummyKey,
       dailyImageQuota: 4,
       weeklyComicQuota: 3,
     }]);
     assert.equal(res1.ok, true);
     assert.equal(res1.state.settings.hasCloudImageKey, true);
     assert.equal('cloudImageApiKey' in res1.state.settings, false);
-    assert.ok(!JSON.stringify(res1.state).includes('sk-coop-secret-777'));
+    assert.ok(!JSON.stringify(res1.state).includes(dummyKey));
     assert.equal(res1.state.settings.dailyImageQuota, 4);
     assert.equal(res1.state.settings.weeklyComicQuota, 3);
 
@@ -104,7 +106,7 @@ test('Cloud ensureBlockPhoto enforces daily quota, releases on error, and redact
       enableComfy: true,
       imageBackend: 'cloud',
       cloudImageApiBase: 'https://api.example.com/v1',
-      cloudImageApiKey: 'sk-coop-secret-777',
+      cloudImageApiKey: dummyKey,
       cloudImageModel: 'gpt-image-1',
       dailyImageQuota: 1,
     };
@@ -116,7 +118,7 @@ test('Cloud ensureBlockPhoto enforces daily quota, releases on error, and redact
     eng.imageFetchFn = makeCloudFetch({ alwaysFail: true }).fn;
     const failRes = await eng.ensureBlockPhoto(plan.date, plan.blocks[0].block_id, { force: true });
     assert.equal(failRes.ok, false);
-    assert.ok(!failRes.message.includes('sk-coop-secret-777'));
+    assert.ok(!failRes.message.includes(dummyKey));
 
     // 2. Subsequent call succeeds (quota was released), second block hits dailyImageQuota=1
     const mock = makeCloudFetch();
@@ -141,7 +143,7 @@ test('Four-panel memory comics: draft, render, redraw without double quota, clou
       enableComfy: true,
       imageBackend: 'cloud',
       cloudImageApiBase: 'https://api.example.com/v1',
-      cloudImageApiKey: 'sk-coop-secret-777',
+      cloudImageApiKey: dummyKey,
       cloudImageModel: 'gpt-image-1',
       weeklyComicQuota: 1,
     };
@@ -206,7 +208,7 @@ test('Codex regressions: restart persistence, cloud master switch, concurrency c
       enableComfy: false,
       imageBackend: 'cloud',
       cloudImageApiBase: 'https://api.example.com/v1',
-      cloudImageApiKey: 'sk-coop-secret-777',
+      cloudImageApiKey: dummyKey,
       cloudImageModel: 'gpt-image-1',
       dailyImageQuota: 2,
       weeklyComicQuota: 2,

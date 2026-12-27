@@ -63,7 +63,7 @@ export class CityLifeWorld implements World {
       'citylife.weather': `${w.condition} ${w.temp_c}°C（${w.temp_min_c}~${w.temp_max_c}°C）`,
       'citylife.now_block': sleepTag + (cur
         ? `${cur.start_at.slice(11, 16)}~${cur.end_at.slice(11, 16)} @ ${cur.poi_name}：${cur.activity}`
-        : '在家休息发呆') + (typeof snap.lifeNote === 'string' && snap.lifeNote ? `；${snap.lifeNote}` : ''),
+        : '在家休息发呆') + (typeof snap.lifeNote === 'string' && snap.lifeNote ? `；${snap.lifeNote}` : '')+this.engine.stickerHint(),
       'citylife.next_block': nxt
         ? `${nxt.start_at.slice(11, 16)} @ ${nxt.poi_name}：${nxt.activity}`
         : '暂无后续安排',
@@ -205,6 +205,7 @@ export class CityLifeWorld implements World {
     };
     switch (method) {
       case 'panelExtras': return this.engine.panelExtras();
+      case 'stickers':return this.engine.stickers(input);
       case 'phoneStatus': return this.engine.phoneStatus();
       case 'phoneAction': return this.engine.phoneAction(String(input.action ?? ''), input.value);
       case 'computerAction': return this.engine.computerAction(String(input.action ?? ''), input.value);

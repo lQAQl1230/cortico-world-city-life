@@ -15,9 +15,8 @@ import { pathToFileURL } from 'node:url';
 
 const CANDIDATES = [
   process.env.COOPANION_ROOT,
-  'F:\\Coopanion\\app\\resources\\app',
-  'C:\\Program Files\\Coopanion\\resources\\app',
-  '/Applications/Coopanion.app/Contents/Resources/app',
+  process.env.COOPANION_ESBUILD && resolve(process.env.COOPANION_ESBUILD, '../../../..'),
+  process.env.ProgramFiles && join(process.env.ProgramFiles,'Coopanion','resources','app'),
 ].filter(Boolean);
 
 const prefix = 'cortico/';

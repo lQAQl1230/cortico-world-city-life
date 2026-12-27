@@ -15,7 +15,7 @@ async function loadEsbuild() {
   try {
     return await import('esbuild');
   } catch (error) {
-    const bundledPath = 'F:/Coopanion/app/resources/app/node_modules/esbuild/lib/main.js';
+    const bundledPath = join(process.env.COOPANION_ROOT || root, 'node_modules/esbuild/lib/main.js');
     if (existsSync(bundledPath)) return import(pathToFileURL(bundledPath).href);
     throw new Error('esbuild not found; install esbuild or set COOPANION_ESBUILD.', { cause: error });
   }

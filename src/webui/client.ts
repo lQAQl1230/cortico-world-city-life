@@ -605,7 +605,8 @@ const consolePanel: WebUiPanel = {
                 <path stroke="#8ad5fc" stroke-linecap="round" d="M15 91h36m18 8h50m32-8h23m39 12h22m-141 6h47M103 24h6m-3-3v6m105-15h4m-2-2v4m-26 18h3m-52 3h2"/>
               </svg><nav id="ph-apps" aria-label="手机应用"></nav>
             <div id="ph-window">
-            <section data-screen="settings">
+            <section data-screen="stickers"><div id="sticker-app"></div></section>
+            <section data-screen="settings"><nav id="ph-more"></nav>
             <div id="phone-wall"></div>
             <div class="ph-perms">
               <label>允许真实网页阅读<input id="ph-online" type="checkbox" role="switch" disabled></label>
@@ -2330,6 +2331,7 @@ const consolePanel: WebUiPanel = {
       q<HTMLSelectElement>('#pv-room').selectedIndex=0;
       q('#cinema').scrollIntoView({block:'nearest'});
     });
+    const refreshStickers=mountStickers(q('#sticker-app'),args=>ctx.invoke('stickers',[args]),()=>phoneCall());
     const apps:Record<string,[string,string]>={
       home:['首页','M3 11 12 3l9 8v10H3ZM10 21v-7h4v7'],
       video:['视频','M3 6h18v15H3ZM8 2l4 4 4-4M9 11v4m6-4v4'],
@@ -2337,6 +2339,7 @@ const consolePanel: WebUiPanel = {
       saved:['收藏','M12 2l3 6 7 1-5 5 1 8-6-4-6 4 1-8-5-5 7-1Z'],
       settings:['权限','M7 8a5 5 0 1 1 10 0 5 5 0 0 1-10 0M4 21a8 7 0 0 1 16 0'],
       alerts:['通知','M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3ZM10 21h4'],
+      stickers:['表情包','M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M7 14q5 7 10 0M8 9h1m6 0h1'],
       chat:['虚拟 QQ','M3 4h18v13H9l-5 4v-4H3ZM8 10h.1M12 10h.1M16 10h.1'],
       notes:['记事本','M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3'],
       journal:['手记','M4 3h16v18H4ZM8 3v18m3-12h6'],
@@ -2371,6 +2374,7 @@ const consolePanel: WebUiPanel = {
       if(key==='tv'){tab('tv');return;}
       if(['career','economy'].includes(key)){tab(key);return;}
       shell.dataset.screen=key;
+      if(key==='stickers')void refreshStickers();
       q('#ph-name').textContent=shown?shown.name+'的手机':'虚拟手机';
       shell.querySelectorAll<HTMLElement>('[data-screen]').forEach(n=>n.hidden=!n.dataset.screen!.split(' ').includes(key));
       q('#ph-apps').hidden=key!=='home';
@@ -2389,7 +2393,8 @@ const consolePanel: WebUiPanel = {
       q<HTMLDetailsElement>('#pc-port').open=key==='port';
       q('#pc-bar').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.open===key)));
     }
-    makeMenu('#ph-apps',['video','read','saved','settings','alerts','chat','notes','journal','career','economy','tv','pc'],screen);
+    makeMenu('#ph-apps',['video','read','saved','alerts','chat','notes','journal','stickers'],screen);
+    makeMenu('#ph-more',['career','economy','tv','pc'],screen);
     makeMenu('#ph-dock',['home','video','read','settings'],screen);
     makeMenu('#pc-tiles',['career','economy','games','history','port','tv','tavern','trpg'],desktop);
     makeMenu('#pc-bar',['desktop','games','history','port','tavern','trpg','home'],desktop);
@@ -2444,6 +2449,12 @@ const consolePanel: WebUiPanel = {
           const mine=m.sender===box.self;
           row('#cl-inbox .qq-stream',(mine?'我':title(m.sender))+' · '+new Date(m.at).toLocaleString(),
             m.text,!mine&&!m.read?'标为已读':'',()=>void phoneCall('pocket_read',m.id));
+          if(m.attachment){
+            const fig=document.createElement('figure'),img=document.createElement('img');
+            fig.className='qq-sticker-bubble';img.className='qq-sticker-img';img.alt='[表情]';
+            fig.append(img);stream.lastElementChild!.append(fig);
+            void ctx.invoke<string>('stickers',[{action:'mail',token:m.attachment}]).then(url=>img.src=url).catch(()=>img.alt='[附件暂不可用]');
+          }
           stream.lastElementChild!.classList.toggle('mine',mine);
         }
         if(!stream.childElementCount)stream.textContent='还没有聊天记录';
@@ -2718,6 +2729,7 @@ const consolePanel: WebUiPanel = {
         row.textContent=item.at.toFixed(1)+' 秒 · '+item.text;
         return row;
       }));
+      if(switched&&shell.dataset.screen==='stickers')void refreshStickers();
       showBook(p,switched);
       shown=p;
       videoOptions();
@@ -3256,3 +3268,5 @@ const consolePanel: WebUiPanel = {
 
 const bundle: WebUiClientBundle = { panels: { console: consolePanel } };
 export default bundle;
+
+import {mountStickers} from './sticker_panel.ts';

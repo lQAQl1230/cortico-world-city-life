@@ -16,9 +16,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const root = fileURLToPath(new URL('../', import.meta.url));
 const candidates = [
   process.env.COOPANION_ROOT,
-  'F:\\Coopanion\\app\\resources\\app',
-  'C:\\Program Files\\Coopanion\\resources\\app',
-  '/Applications/Coopanion.app/Contents/Resources/app',
+  process.env.COOPANION_ESBUILD && resolve(process.env.COOPANION_ESBUILD, '../../../..'),
+  process.env.ProgramFiles && join(process.env.ProgramFiles,'Coopanion','resources','app'),
 ].filter(Boolean);
 
 const coopRoot = candidates.find((dir) => existsSync(join(dir, 'build', 'cortico', 'src', 'world.ts')));

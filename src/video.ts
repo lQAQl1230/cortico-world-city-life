@@ -5,6 +5,19 @@ import * as discovery from './discovery.ts';
 import {validDuration} from './performance.ts';
 import type {Page} from '../vendor/playwright-core/index.js';
 
+import type {Candidate} from './stickers.ts';
+export function appendReplies(out:Candidate[],replies:any[]){
+  for(const r of replies??[]){
+    if(out.length>=12)break;
+    const c=r?.content;
+    for(const pic of c?.pictures??[]){
+      if(out.length<12&&typeof pic.img_src==='string')out.push({source:'bili_comment',url:pic.img_src,caption:String(c.message??'')});
+    }
+    for(const [name,e] of Object.entries<any>(c?.emote??{})){
+      if(out.length<12&&typeof e?.url==='string')out.push({source:'bili_emote',url:e.url,caption:name+' '+(c.message??'')});
+    }
+  }
+}
 export function canonical(value:unknown):string{
   const match=typeof value==='string'&&value.length<=1024&&/^(?:https:\/\/www\.bilibili\.com\/video\/)?(BV[0-9A-Za-z]{10})\/?(?:\?([^#\s]*))?(?:#[^\s]*)?$/.exec(value.trim());
   if(!match)throw Error('请填写 BV 号或标准视频链接');
@@ -119,13 +132,17 @@ export async function measure(page:Page,key:string,until:number,signal:AbortSign
   return counter.seconds();
 }
 
-export async function play(key:string,signal:AbortSignal,progress:(s:number)=>void,evidence?:discovery.Evidence[],frames?:Frame[],maxFrames=1,audio?:Clip,secondsLimit=90,profileDir?:string){
+export async function play(key:string,signal:AbortSignal,progress:(s:number)=>void,evidence?:discovery.Evidence[],frames?:Frame[],maxFrames=1,audio?:Clip,secondsLimit=90,profileDir?:string,candidates?:Candidate[]){
   if(!validDuration(secondsLimit))throw Error('无效播放时长');
   if(key!==canonical(key))throw Error('无效视频');
   const target='https://www.bilibili.com/video/'+key.replace('?','/?');
   let elapsed=0;
   const ms=secondsLimit*1000,until=performance.now()+ms;
   await session(target,signal,ms,async page=>{
+    if(candidates)page.on('response',async res=>{
+      if(!/^https:\/\/api\.bilibili\.com\/x\/v2\/reply(?:\/|\?)/.test(res.url()))return;
+      try{appendReplies(candidates,(await res.json()).data?.replies);}catch{}
+    });
     await measure(page,key,until,signal,n=>{elapsed=n;progress(n);},evidence,frames,maxFrames,audio,secondsLimit);
   },profileDir);
   if(elapsed<1)throw Error('未核实连续播放');

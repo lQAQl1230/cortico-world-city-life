@@ -21,6 +21,7 @@ import * as journal from './journal.ts';
 import * as discovery from './discovery.ts';
 import * as video from './video.ts';
 import * as phone from './phone.ts';
+import {Album,type Candidate} from './stickers.ts';
 import {PocketService} from './pocket.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { advanceLife, lifeHint, lifeView, rollDay, type LifeCtx, type LifeState } from './living.ts';
@@ -325,6 +326,7 @@ export class CityLifeEngine {
     mkdirSync(dataDir, { recursive: true });
     this.mediaDir = join(dataDir, 'city-life-media');
     mkdirSync(this.mediaDir, { recursive: true });
+    this.pocketService.album=(p,c)=>this.album(p,c);
     this.stateFile = join(dataDir, 'city-life-state.json');
     this.state = this.load();
     const wallet = this.state.wallet;
@@ -705,6 +707,7 @@ export class CityLifeEngine {
       const audio:Clip|undefined=trial.audio&&trial.review?{}:undefined;
       const frames:vision.Frame[]|undefined=trial.vision&&trial.review?[]:undefined;
       const evidence=trial.review?[] as discovery.Evidence[]:undefined;
+      const candidates:Candidate[]=[];
       let message='播放器已播完',ok=false;
       try{
         if(trial.topic){
@@ -725,7 +728,7 @@ export class CityLifeEngine {
         }
         const seconds=group?.limitSeconds??phone.videoBudget(p).seconds;
         const counted=(n:number)=>Number.isFinite(n)&&n>=0?Math.min(seconds,n):0;
-        job.seconds=counted(await this.playTrial(trial.key,controller.signal,n=>{job.seconds=counted(n);},evidence,frames,budget.frames,audio,seconds,p.personalPlayback?directory(this.dataDir,p.owner):undefined));
+        job.seconds=counted(await this.playTrial(trial.key,controller.signal,n=>{job.seconds=counted(n);},evidence,frames,budget.frames,audio,seconds,p.personalPlayback?directory(this.dataDir,p.owner):undefined,candidates));
         ok=job.seconds>=1;
       }catch(error){
         const msg=error instanceof Error?error.message:'';
@@ -733,6 +736,7 @@ export class CityLifeEngine {
         message=['个人模式未确认登录，请重新登录或切换游客','未找到通过核对的新视频','选片超时','播放停滞，已停止','已到试播时限','视频或分集已变化','站点限制访问，停止试播','未核实连续播放','浏览器或播放器不可用'].includes(msg)?msg:'Edge 未就绪或播放失败';
       }
       if(this.phoneRequest!==controller)return;
+      if(ok&&candidates.length&&!controller.signal.aborted&&allowed())void this.album(p,c).collect(candidates);
       if(evidence&&ok&&!controller.signal.aborted&&allowed()){
         let prompt=discovery.reviewPrompt(evidence);
         const enriched:discovery.Evidence[]=[];
@@ -845,6 +849,45 @@ export class CityLifeEngine {
     p.version++;
     life.phones={...prior,[p.owner]:p};
     try{this.save();}catch(error){life.phones=prior;throw error;}
+  }
+
+  private album(p:phone.Phone,c:import('./living.ts').LifeCtx){
+    const interests=growth.interests(p,c.now.getTime()).filter(x=>x.value>0).map(x=>x.label);
+    return new Album(this.dataDir,p.owner,c.day,{name:c.name,interests:[...interests,this.state.living?.characterTrait].join(' ')});
+  }
+  stickerHint(){
+    const {p,c}=this.phoneContext(new Date()),{items,categories}=this.album(p,c).s;
+    if(!items.length)return '';
+    const counts=categories.map(cat=>[cat.name,items.filter(i=>i.category===cat.key).length]).filter(x=>x[1]);
+    return '\n表情包 '+counts.slice(0,17).map(x=>x.join('×')).join(' ');
+  }
+  stickers(a:any={}){
+    const {p,c}=this.phoneContext(new Date()),album=this.album(p,c);
+    if(a.owner&&a.owner!==p.owner)throw Error('角色已切换');
+    switch(a.action){
+      case undefined:case 'state':{
+        const box=this.pocketService.view(p,c,this.phoneStopped);
+        return {...album.state(),owner:p.owner,peers:box.peers,names:box.names};
+      }
+      case 'image':return album.image(a.id);
+      case 'mail':return this.pocketService.image(p,c,a.token);
+      case 'send_virtual_qq':
+        if(this.phoneStopped)throw Error('手机未运行');
+        this.pocketService.send(p,c,a.to_cid,String(a.text??''),album.item(a.id).id);
+        return {ok:true};
+      default:return album.action(a,Object.keys(this.state.living?.phones??{}));
+    }
+  }
+  stickerTool(args:any){
+    const {p,c}=this.phoneContext(new Date()),album=this.album(p,c);
+    const i=args.id?album.item(args.id):album.pick(String(args.text??''),args.category,args.query);
+    if(!i)return '没有匹配的表情包';
+    if(args.to_cid){
+      this.stickers({action:'send_virtual_qq',id:i.id,to_cid:args.to_cid,text:args.text});
+      return '已发送到虚拟 QQ';
+    }
+    const [header,data]=album.image(i.id).split(','),mime=header.slice(5,-7);
+    return {text:i.caption||'表情包',blobs:[{bytes:Buffer.from(data,'base64'),mime,name:i.id+'.'+mime.split('/')[1],fallbackText:'[表情]'}]};
   }
 
   phoneStatus(now=new Date()){

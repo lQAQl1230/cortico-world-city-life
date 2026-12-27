@@ -1,6 +1,34 @@
 {
-  "version": "5.3.2",
+  "version": "5.4.0",
   "tools": [
+    {
+      "name": "city_life_send_sticker",
+      "description": "按情绪分类、关键词或对话内容发送库存表情，默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "query": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "to_cid": {
+            "type": "string"
+          }
+        }
+      },
+      "tags": [
+        "write"
+      ],
+      "summary": {
+        "zh": "根据对话情绪挑选库存表情，发送到当前聊天或虚拟 QQ。",
+        "en": "Send a matching saved sticker to the current chat or virtual QQ."
+      }
+    },
     {
       "name": "citylife_status",
       "description": "Read current city weather, active schedule, next plan, wallet balance, and local companions.",

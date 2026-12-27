@@ -19,13 +19,14 @@ try {
   page.on('dialog',d => d.accept());
   page.setDefaultTimeout(4500);
   await page.exposeFunction('rpc',async (method,args = []) => {
+    if(method==='stickers'&&args[0]?.action==='mail')return 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==';
     const result=await ui.invoke('console',method,args);
     if(method==='phoneStatus') {
       // Exercise the two bubble directions without creating a shared profile.
       const box=result.pocket, at=Date.now();
       box.names={guest:'小雨'};
       box.messages=[
-        {id:'reply',sender:box.self,to:'guest',at,read:true,text:'好呀，一起去吧'},
+        {id:'reply',attachment:'sample',sender:box.self,to:'guest',at,read:true,text:'好呀，一起去吧'},
         {id:'hello',sender:'guest',to:box.self,at:at-1000,read:true,text:'去海边吗？'},
       ];
     }
@@ -76,12 +77,31 @@ try {
   await clickButton(page.locator('.cl-primary'),'设置');
   assert.ok(await page.locator('#cl-tab-settings').isVisible());
   await clickButton(page.locator('.cl-primary'),'数字世界');
-  await page.locator('#ph-apps [data-open=settings]').click();
+  assert.equal(await page.locator('#ph-apps button').count(),8);
+  await page.locator('#ph-apps [data-open=stickers]').click();
+  const stickers=page.locator('#sticker-app');
+  await stickers.locator('.sticker-expand-btn').click();
+  assert.equal(await stickers.locator('.is-expanded button').count(),19);
+  await stickers.locator('.sticker-expand-btn').click();
+  await clickButton(stickers,'导入');
+  await stickers.locator('input[type=file]').setInputFiles({name:'开心.gif',mimeType:'image/gif',buffer:Buffer.from('R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==','base64')});
+  await clickButton(stickers,'开始导入');
+  await stickers.locator('.sticker-preview img[src]').click();
+  await clickButton(stickers,'关闭');
+  await stickers.locator('.sticker-heart').click();
+  await stickers.locator('[title=取消收藏]').waitFor();
+  await clickButton(stickers,'设置');
+  await stickers.locator('.sticker-log').waitFor();
+  await clickButton(stickers,'关闭');
+  assert.deepEqual(errors,[]);
+  console.log('Sticker UI passed');
+  await page.locator('#ph-dock [data-open=settings]').click();
   await wall('phone','.ph-shell');
   await page.locator('#ph-dock [data-open=home]').click();
   await page.locator('#ph-apps [data-open=chat]').click();
   await page.locator('#qq-search').fill('海边');
   await page.locator('.qq-contact').click();
+  await page.locator('.qq-sticker-bubble .qq-sticker-img[src]').waitFor();
   await page.locator('.qq-stream article.mine').waitFor();
   assert.equal(await page.locator('.qq-stream article').count(),2);
   await page.locator('#cl-inbox>button').click();
