@@ -1,3 +1,4 @@
+import {askPage} from './device_ui.ts';
 import type { WebUiPanelContext } from 'cortico/web/shared/client-panel.ts';
 import type { Movie, TvResult, TvSnapshot } from '../tv_hub.ts';
 import { consoles } from './tv_assets.ts';
@@ -190,8 +191,8 @@ export function mountTv(ctx:WebUiPanelContext,root:HTMLElement,changed:(s:unknow
           if (f) theater(m,f); else local.click();
         },'tv-primary'));
       }
-      if (!m.builtin) actions.append(btn('移除',()=>{
-        if (confirm('从共享片库删除《'+m.title+'》？')) void act('delete_movie',{movie_id:m.movie_id});
+      if (!m.builtin) actions.append(btn('移除',async()=>{
+        if (await askPage('从共享片库删除《'+m.title+'》？')) void act('delete_movie',{movie_id:m.movie_id});
       }));
       card.append(poster,el('p','',m.synopsis||'自定义影片'),actions);
       grid.append(card);
@@ -252,8 +253,8 @@ export function mountTv(ctx:WebUiPanelContext,root:HTMLElement,changed:(s:unknow
         row.append(btn(peer?'和'+view.peers[peer]+'同玩':'双人同玩',()=>void act('play_game',{...data,mode:'coop',partner_id:peer||''})));
       } else row.append(el('span','','✓ 已接入'));
     } else {
-      const buy=btn(locked?'请先购入主机':'购买 '+money(item.price),()=>{
-        if (confirm('从伙伴钱包支付 '+money(item.price)+' 购买 '+title+'？')) void act(game?'buy_game':'buy_console',data);
+      const buy=btn(locked?'请先购入主机':'购买 '+money(item.price),async()=>{
+        if (await askPage('从伙伴钱包支付 '+money(item.price)+' 购买 '+title+'？')) void act(game?'buy_game':'buy_console',data);
       },'tv-primary');
       buy.disabled=locked||view.available_balance<item.price;
       row.append(buy,btn(item.wishlisted?'♥ 移出愿望单':'♡ 加入愿望单',()=>void act('toggle_wishlist',data)));

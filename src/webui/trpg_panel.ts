@@ -1,3 +1,4 @@
+import {askPage} from './device_ui.ts';
 import { area, box, button, el, field, fold, hint, mountPlay, nameOf, num, petTurn, replay, row, select,
   splitList, submit, tag, textInput, tick, when, type PlayHost, type Run, type Trpg } from './play_panel.ts';
 
@@ -247,8 +248,8 @@ function controls(data:Trpg,s:Session,run:Run) {
     tray.append(form);
   }
   if (!s.paused) tray.append(petTurn(data,s,run));
-  tray.append(button('正式结团出战报',() => {
-    if (confirm('正式结束《' + s.module.name + '》并归档？结团后无法续跑。')) void run('finish_session',{ session_id },'战报已归档');
+  tray.append(button('正式结团出战报',async() => {
+    if (await askPage('正式结束《' + s.module.name + '》并归档？结团后无法续跑。')) void run('finish_session',{ session_id },'战报已归档');
   },'play-danger'));
   return tray;
 }

@@ -77,7 +77,7 @@ try {
   await clickButton(page.locator('.cl-primary'),'设置');
   assert.ok(await page.locator('#cl-tab-settings').isVisible());
   await clickButton(page.locator('.cl-primary'),'数字世界');
-  assert.equal(await page.locator('#ph-apps button').count(),8);
+  assert.equal(await page.locator('#ph-apps button').count(),10);
   await page.locator('#ph-apps [data-open=stickers]').click();
   const stickers=page.locator('#sticker-app');
   await stickers.locator('.sticker-expand-btn').click();

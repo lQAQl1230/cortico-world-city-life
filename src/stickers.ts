@@ -167,7 +167,7 @@ export function unzip(b:Buffer):Entry[]{
 }
 type Item={id:string,category:string,caption:string,tags:string[],like_score:number,like_reason:string,source:string,source_ref:string,favorite:boolean};
 function blank(day:string){
-  return {categories:structuredClone(defaults),items:[] as Item[],settings:{like_threshold:65,bili_auto_collect:true,bili_daily_limit:3,virtual_qq_enabled:true},
+  return {categories:structuredClone(defaults),items:[] as Item[],last_free:0,settings:{send_mode:"free",free_cooldown:45,send_prob:25,like_threshold:65,bili_auto_collect:true,bili_daily_limit:3,virtual_qq_enabled:true},
     bili_daily:{day,count:0},collect_log:[] as object[],seen:[] as string[]};
 }
 export class Album{
@@ -179,6 +179,7 @@ export class Album{
     this.dir=join(root,'stickers',owner);
     this.file=join(this.dir,'album.json');
     this.s=existsSync(this.file)?JSON.parse(readFileSync(this.file,'utf8')):blank(day);
+    this.s.settings={...blank(day).settings,...this.s.settings};
     if(this.s.bili_daily.day!==day)this.s.bili_daily={day,count:0};
   }
   save(){
@@ -230,6 +231,15 @@ export class Album{
     return list.map(item=>({item,rank:score(item)})).sort((a,b)=>b.rank-a.rank)[0]?.item;
   }
 
+  dispatch(mode:unknown,now=Date.now(),random=Math.random){
+    const {send_mode,free_cooldown,send_prob}=this.s.settings;
+    if(send_mode==='off')return '关闭';
+    const prob=send_mode==='prob'||(send_mode==='both'&&mode==='prob');
+    if(prob)return random()*100<send_prob?'prob':'prob_miss';
+    if(this.s.last_free&&now-this.s.last_free<free_cooldown*1000)return '自由发冷却中';
+    return 'free';
+  }
+
   action(a:any,owners:string[]=[]){
     const s=this.s;
     switch(a.action){
@@ -255,7 +265,9 @@ export class Album{
       }
       case 'update_settings':
         for(const [k,v] of Object.entries(a.settings??{})){
-          if((k==='like_threshold'||k==='bili_daily_limit')&&typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=(k==='like_threshold'?100:10))s.settings[k]=v;
+          if(k==='send_mode'&&typeof v==='string'&&['off','free','prob','both'].includes(v))s.settings[k]=v;
+          else if((k==='free_cooldown'||k==='send_prob')&&typeof v==='number'&&Number.isSafeInteger(v)&&v>=0&&(k!=='send_prob'||v<=100))s.settings[k]=v;
+          else if((k==='like_threshold'||k==='bili_daily_limit')&&typeof v==='number'&&Number.isInteger(v)&&v>=0&&v<=(k==='like_threshold'?100:10))s.settings[k]=v;
           else if((k==='virtual_qq_enabled'||k==='bili_auto_collect')&&typeof v==='boolean')s.settings[k]=v;
           else throw Error('设置无效');
         }

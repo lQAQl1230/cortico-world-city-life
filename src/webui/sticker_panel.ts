@@ -1,3 +1,4 @@
+import {askPage,notifyPage} from './device_ui.ts';
 export function mountStickers(root:HTMLElement,invoke:(args:any)=>Promise<any>,sync:()=>unknown){
   const sources={owner_import:"主人导入",zip_import:"ZIP",bili_comment:"B站评论",bili_emote:"B站表情",virtual_qq:"虚拟QQ"};
   let album, modal, version=0, category="", source="", query="", catsExpanded=false;
@@ -41,7 +42,7 @@ export function mountStickers(root:HTMLElement,invoke:(args:any)=>Promise<any>,s
     b.type="button";
     b.onclick=async()=>{
       b.disabled=true;
-      try{await fn();}catch(e){alert(e.message);}finally{b.disabled=false;}
+      try{await fn();}catch(e){await notifyPage(e.message);}finally{b.disabled=false;}
     };
     return b;
   }
@@ -111,8 +112,8 @@ export function mountStickers(root:HTMLElement,invoke:(args:any)=>Promise<any>,s
     modal.append(button("发送",async()=>{
       await change("send_virtual_qq",{id:i.id,to_cid:peer.value,text:text.value});
       void sync();
-      alert("已发送");
-    }),button("删除",()=>confirm("删除这张表情？")&&change("delete_item",{id:i.id}),"sticker-danger"));
+      await notifyPage("已发送");
+    }),button("删除",async()=>await askPage("删除这张表情？")&&change("delete_item",{id:i.id}),"sticker-danger"));
   }
   function read(file){
     return new Promise((resolve,reject)=>{
@@ -143,12 +144,21 @@ export function mountStickers(root:HTMLElement,invoke:(args:any)=>Promise<any>,s
         count+=result.imported;
       }
       await refresh();
-      alert("当前角色新增 "+count+" 张，重复图片已跳过");
+      await notifyPage("当前角色新增 "+count+" 张，重复图片已跳过");
     }));
   }
   function settings(){
     dialog("设置与收录记录");
     const controls={};
+    const modes=node("select");
+    for(const [key,label] of Object.entries({off:"关闭",free:"随想法自由发",prob:"按概率发",both:"自由发与概率发"}))
+      modes.add(new Option(label,key));
+    modes.value=album.settings.send_mode;
+    field("伙伴发图模式",modes);
+    controls.free_cooldown=field("自由发冷却秒数（0 不限）",input("number",album.settings.free_cooldown));
+    controls.free_cooldown.min=0;
+    controls.send_prob=field("概率（%）",input("number",album.settings.send_prob));
+    controls.send_prob.min=0;controls.send_prob.max=100;
     for(const [k,label] of Object.entries({like_threshold:"喜好门槛",bili_auto_collect:"B站自动收录",bili_daily_limit:"B站每日上限",
       virtual_qq_enabled:"虚拟 QQ 斗图"})){
       const v=album.settings[k], slider=typeof v==="number";
@@ -165,13 +175,13 @@ export function mountStickers(root:HTMLElement,invoke:(args:any)=>Promise<any>,s
       }else field(label,control);
       controls[k]=control;
     }
-    modal.append(button("保存设置",()=>change("update_settings",{settings:Object.fromEntries(
-      Object.entries(controls).map(([k,n])=>[k,n.type==="checkbox"?n.checked:Number(n.value)]))})));
+    modal.append(button("保存设置",()=>change("update_settings",{settings:{send_mode:modes.value,...Object.fromEntries(
+      Object.entries(controls).map(([k,n])=>[k,n.type==="checkbox"?n.checked:Number(n.value)]))}})));
     const name=field("分类名称",input("text",""));
     const desc=field("情绪词（用、分隔）",input("text",""));
     modal.append(button("新增分类",()=>change("add_category",{name:name.value,desc:desc.value})));
     const cat=field("管理分类",select(categories()));
-    modal.append(button("删除分类",()=>confirm("删除后图片将移到剩余分类，继续？")&&change("delete_category",{key:cat.value}),"sticker-danger"));
+    modal.append(button("删除分类",async()=>await askPage("删除后图片将移到剩余分类，继续？")&&change("delete_category",{key:cat.value}),"sticker-danger"));
     modal.append(node("h3","","最近收录与划走"));
     for(const log of album.collect_log){
       modal.append(node("p","sticker-log",new Date(log.at*1000).toLocaleString()+" · "+sources[log.source]+" · "+

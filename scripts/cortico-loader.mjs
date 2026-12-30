@@ -11,7 +11,7 @@
 import * as module from 'node:module';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const CANDIDATES = [
   process.env.COOPANION_ROOT,
@@ -27,9 +27,17 @@ if (!root) {
 }
 
 const srcDir = resolve(root, 'build', 'cortico', 'src');
+// Integration tests may be staged one directory below the paired world.
+const peer = 'cortico-world-emotion-memory';
+const project = fileURLToPath(new URL('../',import.meta.url));
+const emotionRoot = [process.env.CITY_EMOTION_ROOT,resolve(project,'..',peer),resolve(project,'../..',peer)]
+  .find(dir=>dir && existsSync(join(dir,'src','engine.ts')));
 // Node 22.14 only exposes the asynchronous registration API.
 if (module.registerHooks) module.registerHooks({
   resolve(specifier, context, next) {
+    if (emotionRoot && ['engine','config'].some(name=>specifier==='../../'+peer+'/src/'+name+'.ts')) {
+      return next(pathToFileURL(join(emotionRoot,'src',specifier.split('/').at(-1))).href,context);
+    }
     if (specifier.startsWith(prefix)) {
       const rel = specifier.slice(prefix.length);
       return next(pathToFileURL(join(srcDir, rel)).href, context);
@@ -40,7 +48,12 @@ if (module.registerHooks) module.registerHooks({
 else {
   const source = `
     const base = ${JSON.stringify(pathToFileURL(srcDir + '/').href)};
+    const paired = ${JSON.stringify(emotionRoot ? pathToFileURL(join(emotionRoot,'src')+'/').href : '')};
+    const peer = ${JSON.stringify(peer)};
     export function resolve(specifier,context,next) {
+      if (paired && ['engine','config'].some(name=>specifier==='../../'+peer+'/src/'+name+'.ts')) {
+        return next(new URL(specifier.split('/').at(-1),paired).href,context);
+      }
       return next(specifier.startsWith('cortico/') ? new URL(specifier.slice(8),base).href : specifier,context);
     }
   `;

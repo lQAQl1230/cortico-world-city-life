@@ -5,7 +5,7 @@ import {safeSharedRoomId} from './config.ts';
 
 const valid=(id:string)=>/^inst-[a-f0-9]{12}$/.test(id);
 type Letter={attachment?:string,audience?:string[],id:string,sender:string,to:string,text:string,at:number,read:boolean};
-type Box={group?:boolean,out:Letter[],seen:string[],name:string,until:number};
+type Box={daily?:{day:string,last:number,privateCount:number,groupCount:number},group?:boolean,out:Letter[],seen:string[],name:string,until:number};
 // Single writer per instance. The user's notes never enter the shared directory.
 export class Pocket {
   dir:string;
@@ -69,22 +69,32 @@ export class Pocket {
     box.group=available&&group;
     box.name=name;box.until=available?now+300000:0;this.save(box);
   }
-  chat(day:string,now:number,hasFilm:boolean,group=false){
-    const {messages,peers,circle}=this.view(group,now);
-    if(group&&circle.length>=2){
-      const box=this.load(this.id),id=this.id+':group:'+day;
-      if(!box.out.some(m=>m.id===id)){
-        const text=messages.some(m=>m.to==='group'&&m.id.endsWith(':'+day))
-          ?'好呀，大家都忙完再一起玩吧！'
-          :['今晚有空的话，要一起看看电影吗？','今天大家都去哪儿玩啦？','这几天有什么好玩的游戏吗？'][Math.floor(now/86400000)%3];
-        box.out.unshift({id,attachment:this.attach?.(text),sender:this.id,to:'group',audience:circle,text,at:now,read:true});
-        box.out.splice(50);this.save(box);
-      }
+  chat(day:string,now:number,hasFilm:boolean,group=false,limit=6){
+    const {messages,peers,circle,names}=this.view(group,now);
+    const box=this.load(this.id);
+    // Keep counts even when manual messages roll older letters out of the inbox.
+    const daily=box.daily?.day===day?box.daily:{
+      day,last:-1,privateCount:Number(box.out.some(m=>m.id.endsWith(':hello-'+day))),
+      groupCount:Number(box.out.some(m=>m.id===this.id+':group:'+day))
+    };
+    if(now<=daily.last)return;
+    daily.last=now;box.daily=daily;
+    if(group&&circle.length>=2&&daily.groupCount<4){
+      const n=++daily.groupCount,id=this.id+':group:'+day+':'+n;
+      const peer=messages.find(m=>m.to==='group'&&circle.includes(m.sender));
+      const text=(peer&&names[peer.sender]?names[peer.sender]+'，':'')+
+        ['今天大家都去哪儿玩啦？','我正想找人一起散步，有空吗？','晚点挑部电影一起看吧？','今天聊得真开心，明天见呀。'][n-1];
+      box.out.unshift({id,attachment:this.attach?.(text),sender:this.id,to:'group',audience:circle,text,at:now,read:true});
+      box.out.splice(50);
     }
-    if(!peers.length||messages.some(m=>m.sender===this.id&&m.id.endsWith(':hello-'+day)))return;
-    const incoming=messages.find(m=>m.to===this.id&&m.id.endsWith(':hello-'+day)&&peers.includes(m.sender));
-    const to=incoming?.sender??peers[Math.floor(now/86400000)%peers.length];
-    this.send(to,'hello-'+day,incoming?'我也刚好有空，一起歇会儿吧。':hasFilm?'今天想找个时间看看收藏，你呢？':'刚忙完，今天过得怎么样？',now);
+    if(!peers.length||daily.privateCount>=limit){this.save(box);return}
+    const n=daily.privateCount++;
+    const incoming=messages.find(m=>m.to===this.id&&peers.includes(m.sender)&&m.at>(box.out.find(v=>v.to===m.sender)?.at??0));
+    const to=incoming?.sender??peers[(Math.floor(now/86400000)+n)%peers.length];
+    const lines=incoming?['刚看到你的消息，我正好有空。','好呀，跟你聊两句就放松多了。','我在听呢，后来怎么样了？','等会儿一起歇一歇吧。']:
+      [hasFilm?'想找个时间看看收藏，你呢？':'今天过得怎么样？','刚泡了杯茶，想起你了。','最近有听到好听的歌吗？','忙完要不要去转转？','晚饭想吃点什么呀？','有空来我这儿坐坐吧。'];
+    this.save(box);
+    this.send(to,'hello-'+day+':'+(n+1),(names[to]||'伙伴').slice(0,40)+'，'+lines[n%lines.length],now);
   }
 }
 import type {Phone} from './phone.ts';
@@ -133,7 +143,7 @@ export class PocketService {
         const album=this.album(p,c);
         if(!existsSync(join(album.dir,'mail',m.attachment)))void this.transfers.get(m.attachment,album,true).catch(()=>{});
       }
-      if(send)box.chat(c.day,c.now.getTime(),!!p.visits?.length,p.mailGroup);
+      if(send)box.chat(c.day,c.now.getTime(),!!p.visits?.length,p.mailGroup,p.mailDailyLimit);
     }catch{/* an unavailable shared folder must not stop an unrelated activity */}
   }
 

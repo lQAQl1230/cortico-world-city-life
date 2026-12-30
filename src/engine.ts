@@ -1,3 +1,4 @@
+import {MediaPipe} from './media_pipe.ts';
 import {existsSync as hasProfile} from 'node:fs';
 import {Identity,directory} from './identity.ts';
 import {customLimits} from './performance.ts';
@@ -21,6 +22,13 @@ import * as journal from './journal.ts';
 import * as discovery from './discovery.ts';
 import * as video from './video.ts';
 import * as phone from './phone.ts';
+import {CreatorStudio} from './creator_studio.ts';
+import {DrawStudio,workflow,renderLocal} from './draw_studio.ts';
+import {RealGame} from './real_game.ts';
+import {IdleCouse} from './idle_couse.ts';
+import {Presence} from './presence.ts';
+import {OpenReader} from './open_reader.ts';
+import type {Echo} from './device_store.ts';
 import {Album,type Candidate} from './stickers.ts';
 import {PocketService} from './pocket.ts';
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
@@ -132,6 +140,8 @@ type EmotionDelta = {
   dir: 'up' | 'down';
   tier: 'low' | 'mid';
 };
+import {ApiCenter} from './api_center.ts';
+import {maskedUrl} from './api_probe.ts';
 import * as vision from './vision.ts';
 interface EmotionBridge {
   getMoodPromptHint?(): MoodHint | Promise<MoodHint>;
@@ -316,10 +326,11 @@ export class CityLifeEngine {
 
   constructor(
     private readonly dataDir: string,
-    private readonly getCfg: () => CityLifeConfigSection,
+    getCfg: () => CityLifeConfigSection,
     private readonly timezone = 'Asia/Shanghai',
     opts?: { sharedHubDir?: string },
   ) {
+    this.center=new ApiCenter(dataDir,getCfg);
     this.sharedHubRoot = opts?.sharedHubDir
       ?? (process.env.CORTICO_CITY_LIFE_HUB?.trim() || join(homedir(), '.coopanion', 'city-life-shared'));
     this.sharedHub = new SharedCityHub(this.sharedHubRoot, dataDir);
@@ -338,6 +349,21 @@ export class CityLifeEngine {
       wallet.allowanceVersion = 2;
       this.save();
     }
+  }
+
+  readonly center:ApiCenter;
+  private getCfg(){return this.center.runtime()}
+  private stickerAvailable(){
+    const {p,c}=this.phoneContext(new Date());
+    const {settings,items}=this.album(p,c).s;
+    return items.length>0&&['free','both'].includes(settings.send_mode);
+  }
+  toolPolicy(){
+    return this.center.toolPolicy(this.getCfg().toolMountMode!=='all'&&this.stickerAvailable());
+  }
+  apiCenter(input:Parameters<ApiCenter['action']>[0]){
+    const {p,c}=this.phoneContext(new Date());
+    return this.center.action(input,this.apps(p.owner).creator.video,p.owner,c.day,this.stickerAvailable(),!!this.cognitionFn);
   }
 
   private load(): PersistedState {
@@ -747,7 +773,7 @@ export class CityLifeEngine {
         }
         if((!prompt||p.profile==='immersive')&&job.seconds>=6&&trial.vision&&frames?.length&&this.cognitionFn){
           const frame=frames[0];
-          const scene=await this.describeFrame(frame,trial.vision,controller.signal,fetch,frames.slice(1,budget.frames));
+          const scene=await this.describeFrame(frame,trial.vision,controller.signal,fetch,frames.slice(1,budget.frames),this.center.visionRoute());
           if(this.phoneRequest!==controller||controller.signal.aborted||!allowed())return;
           if(scene){
             trial.visual=true;
@@ -819,11 +845,167 @@ export class CityLifeEngine {
   private playTrial=video.play;
 
   private phoneRequest?:AbortController;
+  private mediaPipe?:MediaPipe;
+  private mediaLock=false;
+  async mediaAction(args:any){
+    const {c,p,free}=this.phoneContext(new Date());
+    if(!args||this.phoneStopped||args.owner!==p.owner)throw Error('请先刷新手机，确认当前伙伴。');
+    if(args.op==='presence')throw Error('请在投屏中授权');
+    const media=this.mediaPipe??=new MediaPipe(join(this.dataDir,'city-media'));
+    const background=args.op==='tick';
+    if(background&&(!media.scheduled(p.owner)||!p.enabled||this.mediaLock))return {};
+    const reading=background||args.op==='read';
+    if(reading&&this.mediaLock)return {};
+    const busy=!!(this.phoneRequest||this.cinema||this.videoJob||this.state.living?.computer?.session);
+    if(args.op==='read'&&(!p.enabled||busy))throw Error('请先开启数字生活并等待设备空闲');
+    if(args.op==='music'&&args.mode==='start'&&!p.enabled)throw Error('请先开启数字生活');
+    if(background&&busy)return {};
+    const route=leisure.route(p.decisionModel);
+    const model=route?createHash('sha256').update(JSON.stringify(route)).digest('hex').slice(0,20):
+      route===undefined&&this.cognitionFn?'host':'';
+    const ctx={id:p.owner,name:c.name,now:c.now.toISOString(),day:c.day,slot:free?c.day+'/'+free:'',
+      enabled:p.enabled,online:p.online,busy,model,persona:String(this.state.living?.characterTrait||'').slice(0,300),
+      interests:growth.interests(p,c.now.getTime()).filter(x=>x.value>0).map(x=>x.label).join('，'),
+      mood:c.mood==='positive'?'high':c.mood==='neutral'?'calm':'low',
+      valence:c.mood==='positive'?70:c.mood==='negative'?30:50,calmness:c.mood==='tired'?32:50,
+      hub:c.hubRoot,room:this.getCfg().enableSharedCity===false?'':c.room};
+    if(args.op==='forget'||(args.op==='review'&&(args.action==='clear'||args.action==='set'&&!args.enabled))||
+       (args.op==='options'&&args.value===false)|| (args.op==='library'&&(args.action==='remove'||args.action==='follow'&&!args.enabled))){
+      media.close();
+    }
+    if(reading)this.mediaLock=true;
+    try{
+      return await media.request(ctx,args,async(kind,data)=>{
+        const live=this.phoneContext(new Date()).p;
+        if(this.phoneStopped||!live.enabled||live.owner!==p.owner)return null;
+        if(kind==='model'&&live.online&&model&&p.decisionModel===live.decisionModel){
+          const raw=await leisure.ask(data.system+'\n'+data.prompt,this.cognitionFn,p.decisionModel);
+          if(this.phoneContext(new Date()).p.online)return JSON.parse(raw.trim().replace(/^```(?:json)?\s*|\s*```$/gi,''));
+        }
+        if(kind==='echo'&&['reading','listening'].includes(data.kind)){
+          return this.pushEmotionLifeEvent('digital_'+data.kind,data.reason,[{axis:data.axis,dir:data.direction,tier:'low'}]);
+        }
+        return null;
+      });
+    }finally{if(reading)this.mediaLock=false}
+  }
+  private devices=new Map<string,{idleCouse:IdleCouse,realGame:RealGame,presence:Presence,reader:OpenReader,draw:DrawStudio,creator:CreatorStudio}>();
+  private apps(owner:string){
+    let apps=this.devices.get(owner);
+    if(!apps){
+      const echo:Echo=kind=>{
+        if(this.phoneStopped||this.phoneContext(new Date()).p.owner!==owner)return;
+        const reason={
+          focus_companion:'陪主人完成了一段专注时光。',game_companion:'陪主人度过了一段游戏时光。',
+          creator:'在创作工坊完成了一部短片，很有成就感。',
+          drawing:'在画室完成了一幅画，很有成就感。',open_read:'在网上读到一篇有意思的文章，收获了新灵感。',
+        }[kind];
+        void this.pushEmotionLifeEvent('digital_'+kind,reason,[{axis:kind==='focus_companion'?'calmness':'valence',dir:'up',tier:'low'}]).catch(()=>{});
+      };
+      const active=()=>!this.phoneStopped&&this.phoneContext(new Date()).p.owner===owner;
+      const cognition=async(brief:string)=>active()?await this.cognitionFn?.(brief)??null:null;
+      const idleCouse:IdleCouse=new IdleCouse(this.dataDir,owner,cognition,
+        ()=>!active()||[...this.devices.values()].some(d=>d.realGame.isRunning()));
+      const realGame=new RealGame(this.dataDir,owner,cognition,
+        (kind,summary)=>{if(active())this.recordMemory(kind,summary)},echo,
+        ()=>!active()||[...this.devices.values()].some(d=>d.idleCouse.isRunning()||d.realGame.owner!==owner&&d.realGame.isRunning()));
+      apps={idleCouse,realGame,presence:new Presence(this.dataDir,owner,echo),reader:new OpenReader(this.dataDir,owner,echo),draw:new DrawStudio(this.dataDir,owner,echo),creator:new CreatorStudio(this.dataDir,owner,echo)};
+      this.devices.set(owner,apps);
+    }
+    return apps;
+  }
+  get idleCouse(){return this.apps(this.phoneContext(new Date()).p.owner).idleCouse}
+  get realGame(){return this.apps(this.phoneContext(new Date()).p.owner).realGame}
+  async stopSidecars(){
+    const pending=[];
+    for(const app of this.devices.values()){
+      app.realGame.stop();
+      pending.push(app.idleCouse.stop());
+    }
+    this.devices.clear();
+    await Promise.allSettled(pending);
+  }
+  async tickPresence(){
+    if(this.phoneStopped)return;
+    const {p,c}=this.phoneContext(new Date());
+    await this.apps(p.owner).presence.tick(c.day,async()=>{
+      if(process.platform!=='win32')return '';
+      const pipe=this.mediaPipe??=new MediaPipe(join(this.dataDir,'city-media'));
+      return (await pipe.request({id:p.owner},{op:'presence'},async()=>null)).category;
+    },()=>!this.phoneStopped&&this.phoneContext(new Date()).p.owner===p.owner);
+  }
+  presenceStatus(){
+    const {p,c}=this.phoneContext(new Date());
+    const view=this.apps(p.owner).presence.view(c.day);
+    const h=this.state.home;
+    const explicit=Date.now()-h.ownerAt<6*3600000?h.owner:'';
+    return {...view,owner:p.owner,ownerLabel:explicit||view.label};
+  }
+  async deviceAction(app:'presence'|'openReader'|'drawStudio'|'creatorStudio',a:any){
+    const {p,c}=this.phoneContext(new Date());
+    const owner=p.owner,day=c.day,cfg=this.getCfg();
+    if(this.phoneStopped||a.action!=='state'&&a.owner!==owner)throw Error('请刷新并确认当前伙伴');
+    const active=()=>!this.phoneStopped&&this.phoneContext(new Date()).p.owner===owner;
+    const {presence,reader,draw,creator}=this.apps(owner);
+    if(app==='creatorStudio'){
+      const story=reader.inspiration();
+      const web=[story,p.entries?.[0]?.title].filter((x):x is string=>!!x).map(x=>x.replace(/https?:\/\/\S+/gi,'').slice(0,64));
+      const block=this.state.plansByDate[day]?.blocks.find(b=>b.status!=='cancelled'&&b.start_at<=c.day+'T'+hhmmInTz(c.now,this.timezone)+':00'&&b.end_at>c.day+'T'+hhmmInTz(c.now,this.timezone)+':00');
+      const city=[c.city,block?.activity||this.state.home.timeline[0]||'合租小窝的一天',c.rain?'雨天':''].filter(Boolean).join('，').slice(0,120);
+      const result=await creator.action(a,{day,name:c.name,city,web,active,comfyUrl:cfg.enableComfy?cfg.comfyUrl:'',
+        draw:async(row,backend,style)=>{
+          if(!this.getCfg().enableComfy)throw Error('请先开启生图总开关');
+          const id=await draw.draw(day,{backend,style,title:'工坊 · 镜头 '+row.index,prompt:row.visual_prompt},cfg,this.imageFetchFn??fetch,
+            ()=>this.pickCheckpoint(cfg.comfyUrl.replace(/\/+$/,''),cfg.checkpointName),()=>active()&&this.getCfg().enableComfy);
+          return Buffer.from(draw.image(id).split(',')[1],'base64');
+        }});
+      if(!active())throw Error('伙伴已切换');
+      return {...result,owner};
+    }
+    if(app==='presence'){
+      if(a.action!=='state'){
+        if(!['settings','start','stop'].includes(a.action))throw Error('投屏操作无效');
+        presence.action(a,day);
+        if(a.action!=='stop')void this.tickPresence().catch(()=>{});
+      }
+      return this.presenceStatus();
+    }
+    if(app==='openReader'){
+      if(['read','subscribe','review'].includes(a.action)&&!p.online)throw Error('请先开启手机和联网权限');
+      const result=await reader.action(a,day,()=>active()&&this.phoneContext(new Date()).p.online,
+        prompt=>leisure.ask(prompt,this.cognitionFn,p.decisionModel));
+      if(!active())throw Error('伙伴已切换');
+      return typeof result==='string'?result:{...result,owner,online:p.online};
+    }
+    switch(a.action){
+      case 'state':break;
+      case 'discover':return draw.discover(cfg,this.imageFetchFn);
+      case 'settings':draw.settings(day,a);break;
+      case 'draw':
+        await draw.draw(day,a,cfg,this.imageFetchFn??fetch,()=>this.pickCheckpoint(cfg.comfyUrl.replace(/\/+$/,''),cfg.checkpointName),
+          ()=>active()&&this.getCfg().enableComfy);
+        break;
+      case 'image':return draw.image(a.id);
+      case 'wallpaper':this.wallpaperAction('set',a.device,draw.image(a.id));break;
+      case 'sticker':{
+        const result=this.album(p,c).action({action:'upload',data:draw.image(a.id),category:'happy',caption:'画室作品'});
+        if(!result.imported)throw Error('表情包已满或已有这张图片');
+        break;
+      }
+      default:throw Error('画室操作无效');
+    }
+    return {...draw.state(day,cfg),owner};
+  }
+
   private phoneStopped=false;
   private pocketService=new PocketService();
 
   setPhoneRunning(running:boolean){
     this.phoneStopped=!running;
+    if(!running){
+      this.mediaPipe?.close();
+      for(const app of this.devices.values()){app.reader.cancel();app.creator.cancel()}
+    }
     if(!running){this.identity.stop();this.pocketService.close();}
     if(!running){this.leaveLobby();try{this.endCinema();}finally{this.cancelPhone();}}
   }
@@ -856,10 +1038,12 @@ export class CityLifeEngine {
     return new Album(this.dataDir,p.owner,c.day,{name:c.name,interests:[...interests,this.state.living?.characterTrait].join(' ')});
   }
   stickerHint(){
-    const {p,c}=this.phoneContext(new Date()),{items,categories}=this.album(p,c).s;
+    const {p,c}=this.phoneContext(new Date()),{items,categories,settings}=this.album(p,c).s;
+    if(settings.send_mode==='off'||settings.send_mode==='prob'&&this.getCfg().toolMountMode!=='all')return '';
     if(!items.length)return '';
     const counts=categories.map(cat=>[cat.name,items.filter(i=>i.category===cat.key).length]).filter(x=>x[1]);
-    return '\n表情包 '+counts.slice(0,17).map(x=>x.join('×')).join(' ');
+    const advice=settings.send_mode==='prob'?'按概率尝试配图':settings.send_mode==='both'?'随想法自由发或按概率配图':'随想法自由发';
+    return '\n可在合适时调用 city_life_send_sticker '+advice+'，同轮最多一次。表情包 '+counts.slice(0,17).map(x=>x.join('×')).join(' ');
   }
   stickers(a:any={}){
     const {p,c}=this.phoneContext(new Date()),album=this.album(p,c);
@@ -878,15 +1062,29 @@ export class CityLifeEngine {
       default:return album.action(a,Object.keys(this.state.living?.phones??{}));
     }
   }
-  stickerTool(args:any){
+  private stickerRounds=new Map<string,number>();
+  stickerTool(args:any,round?:number,role=''){
     const {p,c}=this.phoneContext(new Date()),album=this.album(p,c);
+    const key=p.owner+'/'+role;
+    if(round!==undefined&&this.stickerRounds.get(key)===round)return '本轮已尝试发送表情';
+    const mode=album.dispatch(args.mode);
+    if(mode==='prob_miss'){
+      if(round!==undefined)this.stickerRounds.set(key,round);
+      return '本轮概率未命中';
+    }
+    if(mode!=='free'&&mode!=='prob')return mode;
+    const record=()=>{
+      if(round!==undefined)this.stickerRounds.set(key,round);
+      if(mode==='free'){album.s.last_free=Date.now();album.save()}
+    };
     const i=args.id?album.item(args.id):album.pick(String(args.text??''),args.category,args.query);
     if(!i)return '没有匹配的表情包';
     if(args.to_cid){
       this.stickers({action:'send_virtual_qq',id:i.id,to_cid:args.to_cid,text:args.text});
-      return '已发送到虚拟 QQ';
+      record();return '已发送到虚拟 QQ';
     }
     const [header,data]=album.image(i.id).split(','),mime=header.slice(5,-7);
+    record();
     return {text:i.caption||'表情包',blobs:[{bytes:Buffer.from(data,'base64'),mime,name:i.id+'.'+mime.split('/')[1],fallbackText:'[表情]'}]};
   }
 
@@ -903,7 +1101,7 @@ export class CityLifeEngine {
       webSpent:p.day===c.day?p.webUsed:0,leisure:!!p.leisure,decisionReady:route===undefined?!!this.cognitionFn:!!route,
       decisionSource:route?.origin??(route===null?'接口配置无效':'宿主认知模型'),
       decisions:p.decisionDay===c.day?p.attempts?.length??0:0,choice:p.decisionDay===c.day?p.choice:'',name:c.name,trial,interests:growth.interests(p,now.getTime()),idea:growth.inspiration(p,now.getTime(),this.tomorrowStr()),cinema:this.cinema?.owner===p.owner?this.cinema.view():undefined,
-      shared:this.getCfg().enableSharedCity!==false,recent:(p.visits??[]).slice(-2).map(v=>v.bv),searchTerm:trial?.topic?discovery.topics[trial.topic][0]:'',canReview:!!this.cognitionFn,asrOrigin:audioEndpoint()?.origin,visionOrigin:vision.endpoint()?.origin,canLink:!!this.emotionBridge()?.applyLifeEvent};
+      shared:this.getCfg().enableSharedCity!==false,recent:(p.visits??[]).slice(-2).map(v=>v.bv),searchTerm:trial?.topic?discovery.topics[trial.topic][0]:'',canReview:!!this.cognitionFn,asrOrigin:audioEndpoint()?.origin,visionOrigin:this.center.visionRoute()?.origin,canLink:!!this.emotionBridge()?.applyLifeEvent};
   }
 
   async phoneAction(action:string,input:any){
@@ -912,6 +1110,15 @@ export class CityLifeEngine {
     const revoke=['leisure_off','off','offline','manual','video_cancel'].includes(action);
     if(this.phoneStopped||input?.owner!==p.owner||(!revoke&&input.version!==p.version))
       throw Error('角色或手机状态已变化，请刷新后重试');
+    if(action==='mail_limit'){
+      phone.change(p,action,input.value);
+      this.commitPhone(p);
+      return this.phoneStatus();
+    }
+    if(action==='off'||action==='offline'){
+      this.mediaPipe?.close();
+      this.devices.get(p.owner)?.reader.cancel();
+    }
     if(action==='edge_login'||action==='edge_personal'||action==='edge_guest'){
       const reason=this.playbackLock(p,Date.now());
       if(reason)throw Error(reason);
@@ -1000,7 +1207,7 @@ export class CityLifeEngine {
       if(!p.enabled||this.phoneRequest||this.videoPending(p,Date.now())||!v||mode(v.profile)!==v.profile)throw Error('档位无效或有待执行的试播');
       const ai=v.ai===true;
       if(ai&&(!this.cognitionFn||v.profile==='eco'))throw Error('此档位或宿主不支持自主模型');
-      if(v.images&&(!ai||v.images!==vision.endpoint()?.origin)||v.audio&&(!ai||v.audio!==audioEndpoint()?.origin)||v.talk&&!ai)throw Error('服务或授权已变化');
+      if(v.images&&(!ai||v.images!==this.center.visionRoute()?.origin)||v.audio&&(!ai||v.audio!==audioEndpoint()?.origin)||v.talk&&!ai)throw Error('服务或授权已变化');
       if(p.profile!==v.profile){delete p.videoLimits;this.leaveLobby();p.invite=p.watch=p.pair=false;}
       p.profile=v.profile;p.ai=ai;p.audio=v.audio||undefined;p.images=v.images||undefined;p.talk=ai&&v.talk===true;
       this.commitPhone(p);
@@ -1069,7 +1276,7 @@ export class CityLifeEngine {
       const review=action.endsWith('_note');
       if(review&&!this.cognitionFn)throw Error('认知模型未就绪');
       const topic=action.startsWith('video_interest')?discovery.pick(p,input.value,now.getTime()):undefined;
-      if(input.vision&&(!review||vision.endpoint()?.origin!==input.vision))throw Error('视觉服务已变化，请重新确认');
+      if(input.vision&&(!review||this.center.visionRoute()?.origin!==input.vision))throw Error('视觉服务已变化，请重新确认');
       if(input.audio&&(!review||p.profile==='eco'||audioEndpoint()?.origin!==input.audio))throw Error('转写服务已变化');
       p.trial={audio:input.audio||undefined,vision:input.vision||undefined,key:topic?'auto':video.canonical(input.value),topic,review,status:'queued',at:now.getTime(),seconds:0,message:'等待合适的居家空闲时段'};
       this.commitPhone(p);
@@ -1116,6 +1323,10 @@ export class CityLifeEngine {
     if(this.videoPending(p,now.getTime())){
       if(manual)throw Error('视频试播优先');
       return this.runTrial(now);
+    }
+    if(!manual&&free&&c.enabled&&!this.phoneRequest&&this.getCfg().enableAiAutonomy!==false&&(this.mediaPipe??=new MediaPipe(join(this.dataDir,"city-media"))).scheduled(p.owner)){
+      const step=await this.mediaAction({op:'tick',owner:p.owner}).catch(()=>null);
+      if(step?.acted||this.phoneStopped||p.version!==this.phoneContext(new Date()).p.version)return;
     }
     if(!manual&&p.leisure){
       if(!free||!p.online||!c.enabled||this.phoneRequest||this.phoneStopped||c.day<(p.decisionDay||''))return;
@@ -1207,8 +1418,8 @@ export class CityLifeEngine {
 
   panelExtras() {
     const cfg = this.getCfg();
-    return {home:this.state.home, realPlaces:this.state.realPlaces, goods:[...GOODS,...this.state.home.custom],
-      owned:this.owned(), amapJsKey:cfg.amapJsKey, amapJsSecurityCode:cfg.amapJsSecurityCode,
+    return {presence:this.presenceStatus(),home:this.state.home, realPlaces:this.state.realPlaces, goods:[...GOODS,...this.state.home.custom],
+      owned:this.owned(), hasAmapJsKey:!!cfg.amapJsKey,
       homeRadiusM:Math.min(50000,Math.max(10,Number(cfg.homeRadiusM)||500)), blurPublicCoords:cfg.blurPublicCoords!==false};
   }
 
@@ -1907,12 +2118,25 @@ export class CityLifeEngine {
     }
   }
 
-  private async askCognition(brief: string): Promise<Record<string, unknown> | null> {
-    if (!this.cognitionFn) return null;
+  // Keep media/review permissions on their original host routes.
+  private askLifeCognition(brief:string){
+    const route=this.center.textRoute();
+    if(!route)return this.askCognition(brief);
+    return this.askCognition(brief,async prompt=>{
+      const r=await fetch(route.url,{method:'POST',redirect:'error',signal:AbortSignal.timeout(11500),
+        headers:{'Content-Type':'application/json',Authorization:'Bearer '+route.key},
+        body:JSON.stringify({model:route.model,max_tokens:800,messages:[{role:'user',content:prompt}]})});
+      if(!r.ok)return null;
+      const result=await r.json() as {choices?:{message?:{content?:string}}[]};
+      return result.choices?.[0]?.message?.content??null;
+    });
+  }
+  private async askCognition(brief: string, ask=this.cognitionFn): Promise<Record<string, unknown> | null> {
+    if (!ask) return null;
     let timeout: ReturnType<typeof setTimeout> | undefined;
     try {
       const raw = await Promise.race([
-        this.cognitionFn(brief),
+        ask(brief),
         new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), 12_000); }),
       ]);
       if (!raw) return null;
@@ -2130,7 +2354,7 @@ export class CityLifeEngine {
     const career = this.getCareerState();
     const weather = this.getWeatherSync();
     const mood = await this.moodHint();
-    const proposal = await this.askCognition(
+    const proposal = await this.askLifeCognition(
       `建议一项 ${kind}，只返回 JSON {name,reason,sceneHintEn,hourlyRate?,weeklyRate?,query?,mode?}。角色近况：`
       + JSON.stringify({ job: career.job.name, dream: career.dream.name, mood, weather: weather.condition, note: note.slice(0, 400) }),
     );
@@ -2169,7 +2393,7 @@ export class CityLifeEngine {
       const ctx=this.dailyLifeContext();
       const life=this.state.living??={};
       const funds=ctx.enabled?goals.project(life,ctx,GOODS):[];
-      const proposal = await this.askCognition(
+      const proposal = await this.askLifeCognition(
         '根据角色近况只返回一个 JSON 对象。action 可为 none、borrow_bank、repay_bank、apply_job、part_time_gig、practice_dream、attempt_dream、buy_goal、start_travel。'
         + '字段使用 amount、job_id、hours、stake、destination_name、mode、visit_days。可附加 goals 对象，focus 选 travel/goods/outfit，travel、goods、outfit 用候选名称。只在明确想重新分配时设 rebalance=true。攒够可以不花；想购买设 action=buy_goal 和 buy=goods 或 outfit。旅行须选择已攒够的目的地与火车。近况：'
         + JSON.stringify({ trait:life.characterTrait,interests:ctx.enabled&&this.phoneContext(new Date()).p.leisure?growth.interests(this.phoneContext(new Date()).p,Date.now()):[],funds,options:ctx.enabled?goals.choices(life,GOODS):undefined,bank, job: career.jobId, dream: career.dream.name, mood, jobs: Object.keys(career.jobs), destinations: Object.keys(TRAVEL_DESTINATIONS) }),
@@ -2241,7 +2465,7 @@ export class CityLifeEngine {
       };
       const before = eligible();
       if (!before) return { triggered: false, reason: '今日无可用的空闲时段，或已达到改排上限' };
-      const proposal = await this.askCognition('提议一个生活突发事件，只返回 JSON {should_happen, new_activity, reason, wallet_delta, poi_id}。只能使用下列空闲时段与地图地点。'
+      const proposal = await this.askLifeCognition('提议一个生活突发事件，只返回 JSON {should_happen, new_activity, reason, wallet_delta, poi_id}。只能使用下列空闲时段与地图地点。'
         + JSON.stringify({ slots: before.slots, pois: this.state.cityMap.pois.map(({ poi_id, name }) => ({ poi_id, name })) }));
       const current = eligible();
       if (!current) return { triggered: false, reason: '空闲时段已变化' };
@@ -2707,6 +2931,7 @@ export class CityLifeEngine {
     let cityLabel = query;
     const rawPois: Array<{ name: string; category: PoiCategory; lat: number; lon: number }> = [];
 
+    amapWebKey=amapWebKey.trim()||this.getCfg().amapWebKey||'';
     if (amapWebKey.trim()) {
       const geoResp = await fetch(
         `https://restapi.amap.com/v3/geocode/geo?address=${encodeURIComponent(query)}&key=${encodeURIComponent(amapWebKey.trim())}`,
@@ -2967,7 +3192,7 @@ export class CityLifeEngine {
 
   private async pickCheckpoint(comfyUrl: string, preferred: string): Promise<string> {
     if (preferred.trim()) return preferred.trim();
-    const resp = await fetch(`${comfyUrl}/object_info/CheckpointLoaderSimple`, { signal: AbortSignal.timeout(5000) });
+    const resp = await (this.imageFetchFn??fetch)(`${comfyUrl}/object_info/CheckpointLoaderSimple`, { redirect:'error',signal: AbortSignal.timeout(5000) });
     if (!resp.ok) throw new Error('无法读取 ComfyUI 模型列表');
     const data = (await resp.json()) as {
       CheckpointLoaderSimple?: { input?: { required?: { ckpt_name?: [string[]] } } };
@@ -3018,7 +3243,7 @@ export class CityLifeEngine {
 
     const studio = this.ensureImageStudio();
     const dailyCap = clampQuota(cfg.dailyImageQuota, 2, 6);
-    const q = reserveQuota(studio, date, 'daily', dailyCap, blockId);
+    const q = reserveQuota(studio, date, 'daily', dailyCap||Infinity, blockId);
     if (!q.ok) return { ok: false, file: '', message: q.message };
 
     let committed = false;
@@ -3039,8 +3264,10 @@ export class CityLifeEngine {
       const outfit = goals.clothes.find((x) => x.name === this.state.living?.wearing)?.prompt_en || '';
       const isMeetup = Boolean(blk.meetup_id && blk.status !== 'cancelled');
 
+      const draw=this.apps(this.phoneContext(new Date()).p.owner).draw;
       if (cfg.imageBackend === 'cloud') {
         const prompt = buildCloudNaturalPrompt({
+          extra:draw.cloudStyle(date),
           avatar: cfg.petAvatar || 'cat',
           scene,
           outfit,
@@ -3074,68 +3301,18 @@ export class CityLifeEngine {
 
       const comfyBase = (cfg.comfyUrl || 'http://127.0.0.1:8188').replace(/\/+$/, '');
       const ckpt = await this.pickCheckpoint(comfyBase, cfg.checkpointName);
-      const seed = Math.floor(Math.random() * 2_000_000_000);
       const subjectTag = isMeetup ? 'two anime companions together, candid interaction' : 'anime illustration, expressive daily companion';
       const prompt = [subjectTag, scene, weatherTags, outfit, comp?.prompt, 'best quality, masterpiece'].filter(Boolean).join(', ');
-      const workflow = {
-        '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: ckpt } },
-        '2': { class_type: 'CLIPTextEncode', inputs: { text: prompt, clip: ['1', 1] } },
-        '3': { class_type: 'CLIPTextEncode', inputs: { text: 'lowres, bad anatomy, watermark, blurry, text', clip: ['1', 1] } },
-        '4': { class_type: 'EmptyLatentImage', inputs: { width: 832, height: 1024, batch_size: 1 } },
-        '5': {
-          class_type: 'KSampler',
-          inputs: {
-            seed, steps: 20, cfg: 6.5, sampler_name: 'euler', scheduler: 'normal',
-            denoise: 1, model: ['1', 0], positive: ['2', 0], negative: ['3', 0], latent_image: ['4', 0],
-          },
-        },
-        '6': { class_type: 'VAEDecode', inputs: { samples: ['5', 0], vae: ['1', 2] } },
-        '7': { class_type: 'SaveImage', inputs: { filename_prefix: `citylife_${date}_${blk.block_id}`, images: ['6', 0] } },
-      };
-
-      const doFetch = this.imageFetchFn ?? fetch;
-      const submit = await doFetch(`${comfyBase}/prompt`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt: workflow }),
-        signal: AbortSignal.timeout(10000),
-      });
-      if (!submit.ok) throw new Error(`提交 ComfyUI 任务失败 (${submit.status})`);
-      const { prompt_id: promptId } = (await submit.json()) as { prompt_id?: string };
-      if (!promptId) throw new Error('ComfyUI 未返回任务 ID');
-
-      const deadline = Date.now() + 180_000;
-      while (Date.now() < deadline) {
-        await new Promise((r) => setTimeout(r, 1200));
-        const histResp = await doFetch(`${comfyBase}/history/${encodeURIComponent(promptId)}`, { signal: AbortSignal.timeout(5000) });
-        if (!histResp.ok) continue;
-        const hist = (await histResp.json()) as Record<string, {
-          status?: { status_str?: string; messages?: unknown[] };
-          outputs?: Record<string, { images?: Array<{ filename: string; subfolder?: string; type?: string }> }>;
-        }>;
-        const entry = hist[promptId];
-        if (!entry) continue;
-        if (entry.status?.status_str === 'error') {
-          throw new Error('ComfyUI 工作流执行失败，请检查模型或显存状态');
-        }
-        for (const nodeOut of Object.values(entry.outputs ?? {})) {
-          const img = nodeOut.images?.[0];
-          if (!img?.filename) continue;
-          const viewUrl = `${comfyBase}/view?filename=${encodeURIComponent(img.filename)}&subfolder=${encodeURIComponent(img.subfolder ?? '')}&type=${encodeURIComponent(img.type ?? 'output')}`;
-          const viewResp = await doFetch(viewUrl, { signal: AbortSignal.timeout(15000) });
-          if (!viewResp.ok) throw new Error('下载 ComfyUI 生成图片失败');
-          const bytes = Buffer.from(await viewResp.arrayBuffer());
-          const fileName = `${nextUid(`${date}_${blk.block_id}`)}.png`;
-          writeFileSync(join(this.mediaDir, fileName), bytes);
-          blk.image_file = fileName;
-          commitQuota(studio, date, 'daily', q.token, fileName);
-          committed = true;
-          if (comp) recordComposition4D(studio, comp);
-          this.save();
-          return { ok: true, file: fileName, message: '场景配图已生成并缓存。', backend: 'comfy', composition: comp?.signature };
-        }
-      }
-      throw new Error('等待 ComfyUI 出图超时');
+      const graph = workflow(ckpt,prompt,`citylife_${date}_${blk.block_id}`,draw.daily(date,false),true);
+      const bytes = await renderLocal(comfyBase,graph,this.imageFetchFn ?? fetch);
+      const fileName = `${nextUid(`${date}_${blk.block_id}`)}.png`;
+      writeFileSync(join(this.mediaDir, fileName), bytes);
+      blk.image_file = fileName;
+      commitQuota(studio, date, 'daily', q.token, fileName);
+      committed = true;
+      if (comp) recordComposition4D(studio, comp);
+      this.save();
+      return { ok: true, file: fileName, message: '场景配图已生成并缓存。', backend: 'comfy', composition: comp?.signature };
     } finally {
       if (!committed) releaseQuota(studio, date, 'daily', q.token);
     }
@@ -3150,7 +3327,7 @@ export class CityLifeEngine {
       .filter((b) => b.status !== 'cancelled' && b.status !== 'completed')
       .sort((a, b) => (a.is_highlight === b.is_highlight ? 0 : a.is_highlight ? -1 : 1));
     let count = 0;
-    const limit = opts.maxBlocks ?? clampQuota(cfg.dailyImageQuota, 2, 6);
+    const limit = opts.maxBlocks ?? (clampQuota(cfg.dailyImageQuota, 2, 6)||Infinity);
     for (const blk of candidates) {
       if (count >= limit) break;
       try {
@@ -3986,7 +4163,7 @@ export class CityLifeEngine {
         enableDailyLife: (cfg as CityLifeConfigSection & { enableDailyLife?: boolean }).enableDailyLife !== false,
         enableHealth: livingContext.healthEnabled,
         enableSocial: (cfg as CityLifeConfigSection & { enableSocial?: boolean }).enableSocial === true,
-        emotionEngineUrl: cfg.emotionEngineUrl ?? '',
+        emotionEngineUrl: maskedUrl(cfg.emotionEngineUrl),
         characterName: cfg.characterName,
         petAvatar: cfg.petAvatar,
         customAvatarDataUrl: isPetImageDataUrl(cfg.customAvatarDataUrl) ? cfg.customAvatarDataUrl : '',
@@ -3996,10 +4173,11 @@ export class CityLifeEngine {
         autoFillImages: cfg.autoFillImages,
         imageWindowStart: cfg.imageWindowStart,
         imageWindowEnd: cfg.imageWindowEnd,
-        comfyUrl: cfg.comfyUrl,
+        comfyUrl: maskedUrl(cfg.comfyUrl),
+        comfyRoot: cfg.comfyRoot||'',
         checkpointName: cfg.checkpointName,
         imageBackend: cfg.imageBackend === 'cloud' ? 'cloud' : 'comfy',
-        cloudImageApiBase: cfg.cloudImageApiBase ?? '',
+        cloudImageApiBase: maskedUrl(cfg.cloudImageApiBase),
         hasCloudImageKey: Boolean(String(cfg.cloudImageApiKey ?? '').trim()),
         cloudImageModel: cfg.cloudImageModel ?? 'gpt-image-1',
         cloudImageSize: cfg.cloudImageSize ?? '1024x1024',
@@ -4007,7 +4185,7 @@ export class CityLifeEngine {
         dailyImageQuota: clampQuota(cfg.dailyImageQuota, 2, 6),
         weeklyComicQuota: clampQuota(cfg.weeklyComicQuota, 2, 7),
         enableCompositionDiversity: cfg.enableCompositionDiversity !== false,
-        engineUrl: cfg.engineUrl,
+        engineUrl: maskedUrl(cfg.engineUrl),
         prepareImagesWithPlan: this.state.prepareImagesWithPlan,
       },
     };

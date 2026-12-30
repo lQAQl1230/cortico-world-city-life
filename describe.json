@@ -1,12 +1,14 @@
 {
-  "version": "5.4.0",
+  "version": "5.9.0",
+  "description": "城市生活 5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」（零配置/单 Key/专家三档预设 + 行内链接检测与中文排错提示）及工具瘦身模式（默认核心 5 项省 Token）。完整包含虚拟手机投屏与合租小窝联动、表情包自由发、开放网页阅读与 Edge 最小权限扩展、Mac 灵感画室动态 ComfyUI LoRA 与云端生图、创作工坊五视频引擎与本地审片素材导出，以及情绪与记忆 1.7 全联动。",
   "tools": [
     {
       "name": "city_life_send_sticker",
-      "description": "按情绪分类、关键词或对话内容发送库存表情，默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。",
+      "description": "适合用表情回应时可自主发送一张库存表情。同轮只尝试一次。mode=free 随想法自由发，prob 按概率尝试，遵循主人设置。默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。",
       "parameters": {
         "type": "object",
         "properties": {
+          "mode": { "type": "string", "enum": ["free", "prob"] },
           "category": {
             "type": "string"
           },
@@ -25,8 +27,8 @@
         "write"
       ],
       "summary": {
-        "zh": "根据对话情绪挑选库存表情，发送到当前聊天或虚拟 QQ。",
-        "en": "Send a matching saved sticker to the current chat or virtual QQ."
+        "zh": "按主人设置自由发或按概率发，向当前聊天或虚拟 QQ 发送库存表情，同轮只尝试一次。",
+        "en": "Send a saved sticker to chat or virtual QQ, freely or by probability as configured. One attempt per turn."
       }
     },
     {

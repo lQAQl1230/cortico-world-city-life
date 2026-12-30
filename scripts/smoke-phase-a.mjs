@@ -1,0 +1,71 @@
+// Optional offline UI smoke. Run scripts/smoke-media.mjs --phase-a after bundling.
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+
+export async function smokePhaseA(page,world,ui,cfg){
+  const phone=await ui.invoke('console','phoneStatus',[]);
+  await ui.invoke('console','phoneAction',[{action:'online',value:phone}]);
+  world.engine.apps(phone.owner).reader.fetchPage=async url=>({url,body:'<article>灯塔与波涛</article>'});
+  const home=()=>page.locator('#ph-dock [data-open=home]').click();
+  const open=key=>page.locator('#ph-apps [data-open='+key+']').click();
+  const click=(target,name)=>target.getByText(name,{exact:true}).click();
+  const fits=async id=>assert.ok(await page.locator(id).evaluate(n=>n.scrollWidth<=n.clientWidth+1),id);
+  await page.setViewportSize({width:390,height:860});
+  await open('presence');
+  const cast=page.locator('#presence-app');
+  await cast.getByLabel('启用投屏').check();
+  await click(cast,'保存投屏设置');
+  await click(cast,'创作');
+  await cast.getByText(/投屏 · 创作/).waitFor();
+  await fits('#presence-app');
+  await click(cast,'结束陪伴');
+  await home();await open('openReader');
+  const reader=page.locator('#reader-app');
+  await click(reader,'额度与 Edge 送读');
+  await reader.getByText('下载 Edge 扩展 ZIP').waitFor();
+  assert.ok(await reader.locator('input[type=url]').evaluate(n=>n.clientWidth>200));
+  await reader.locator('input[type=url]').fill('https://example.org/a');
+  await click(reader,'送读');
+  await click(reader,'读完归档');
+  await reader.getByText('已读 · 灯塔与波涛').waitFor();
+  await fits('#reader-app');
+  await home();await open('stickers');
+  const sticker=page.locator('#sticker-app');
+  await click(sticker,'设置');
+  await sticker.getByLabel('伙伴发图模式').selectOption('both');
+  await click(sticker,'保存设置');
+  await home();await open('shelf');
+  const shelf=page.locator('#cm-media');
+  await click(shelf,'本地藏书');
+  await shelf.locator('input[type=file]').setInputFiles({name:'海边.txt',mimeType:'text/plain',buffer:Buffer.from('海边的灯塔亮起来了。'.repeat(400))});
+  await click(shelf,'导入');
+  await shelf.getByText(/海边.txt/).click();
+  await click(shelf,'翻开');
+  const text=shelf.locator('.dv-body').first();
+  await page.waitForFunction(()=>document.querySelector('#cm-media .dv-body')?.scrollHeight>300);
+  assert.ok(await text.evaluate(n=>n.scrollHeight>n.clientHeight));
+  await click(shelf,'收起正文');assert.ok(await text.isHidden());
+  await click(shelf,'展开正文');assert.ok(await text.isVisible());
+  await page.setViewportSize({width:1100,height:900});
+  cfg.enableComfy=true;
+  cfg.cloudImageApiBase='https://example.org/v1';cfg.cloudImageApiKey=randomUUID();
+  world.engine.imageFetchFn=async url=>url.endsWith('LoraLoader')?Response.json({}):Response.json({
+    data:[{b64_json:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO2nX1gAAAAASUVORK5CYII='}]
+  });
+  await page.locator('[data-tab=computer]').click();
+  await page.locator('#pc-tiles [data-open=draw]').click();
+  const studio=page.locator('#draw-app');
+  await click(studio,'⚙ 高级选项');
+  await studio.getByLabel('步数').fill('28');
+  await studio.getByLabel('后端').selectOption('cloud');
+  assert.ok(await studio.getByText('云端绘制',{exact:true}).isVisible());
+  await studio.locator('textarea').fill('海边的灯塔');
+  await click(studio,'云端绘制');
+  await click(page.locator('.city-page-dialog'),'确认');
+  await studio.locator('img').waitFor();
+  await click(studio,'加入表情包');
+  await studio.getByText('已加入表情包').waitFor();
+  await click(studio,'设为手机壁纸');
+  await studio.getByText('手机壁纸已更新').waitFor();
+  await fits('#draw-app');
+}

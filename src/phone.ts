@@ -20,7 +20,7 @@ const keys=Object.keys(pages) as Key[];
 const known=(v:unknown):v is Key=>typeof v==='string' && Object.hasOwn(pages,v);
 export type Phone={
   personalPlayback?:boolean;
-  mailRoom?:string;mailGroup?:boolean;notes?:{id:string,text:string,at:number}[];
+  mailDailyLimit?:number;mailRoom?:string;mailGroup?:boolean;notes?:{id:string,text:string,at:number}[];
   decisionModel?:'host'|'custom';handoff?:boolean;shareDay?:string;shareKeys?:string[];lookupDay?:string;lookups?:number;leisure?:boolean; decisionDay?:string; attempts?:string[]; choice?:string;
   learning?:boolean;ideas?:boolean;invite?:boolean;inviteDay?:string;feed?:Feed;verdict?:string;journal?:boolean;entries?:Entry[];
   videoLimits?:VideoLimits;profile?:Mode;ai?:boolean;audio?:string;images?:string;talk?:boolean;webUsed?:number;discussion?:string;
@@ -37,6 +37,7 @@ export function load(value:any,id:string):Phone {
   const profile=mode(value.profile),ai=enabled&&profile!=='eco'&&value.ai===true;
   const learning=value.journal===true&&value.learning===true;
   return {owner:id,personalPlayback:enabled&&value.personalPlayback===true,mailRoom:enabled&&typeof value.mailRoom==='string'?value.mailRoom:undefined,
+    mailDailyLimit:Number.isInteger(value.mailDailyLimit)?Math.max(1,Math.min(30,value.mailDailyLimit)):6,
     mailGroup:enabled&&value.mailGroup===true,
     notes:Array.isArray(value.notes)?value.notes.filter((x:any)=>typeof x?.id==='string'&&typeof x.text==='string'&&x.text.length<=240&&Number.isFinite(x.at)).slice(0,50):[],
     videoLimits:customLimits(value.videoLimits),decisionModel:['host','custom'].includes(value.decisionModel)?value.decisionModel:undefined,
@@ -64,6 +65,9 @@ export function change(p:Phone,action:string,value:unknown){
   if(['clear','off','offline'].includes(action)){p.leisure=false;p.choice='';}
   if(['clear','off'].includes(action))p.handoff=false;
   switch(action){
+    case 'mail_limit':
+      if(!Number.isInteger(value)||value<1||value>30)throw Error('每日私聊上限须为 1–30 的整数');
+      p.mailDailyLimit=value;break;
     case 'handoff_on':if(!p.enabled)throw Error('请先开启设备');p.handoff=true;break;
     case 'handoff_off':p.handoff=false;break;
     case 'model':if(value!=='host'&&value!=='custom')throw Error('未知模型');
@@ -150,7 +154,7 @@ export function snapshot(p:Phone,day:string,window:string|null,busy:boolean,now:
   const a=p.article;
   const label=(key:Key)=>({key,title:pages[key][0],url:pages[key][1]});
   const profile=mode(p.profile),budget=videoBudget(p);
-  return {owner:p.owner,learning:p.learning,ideas:p.ideas,invite:p.invite,feed:p.feed,verdict:p.verdict,journal:!!p.journal,entries:p.entries??[],profile,budget,ai:p.ai,images:p.images,audio:p.audio,talk:p.talk,discussion:p.discussion,watch:p.watch,pair:p.pair,screenNote:p.screenNote,version:p.version,enabled:p.enabled,online:p.online,auto:p.auto,
+  return {owner:p.owner,mailDailyLimit:p.mailDailyLimit??6,learning:p.learning,ideas:p.ideas,invite:p.invite,feed:p.feed,verdict:p.verdict,journal:!!p.journal,entries:p.entries??[],profile,budget,ai:p.ai,images:p.images,audio:p.audio,talk:p.talk,discussion:p.discussion,watch:p.watch,pair:p.pair,screenNote:p.screenNote,version:p.version,enabled:p.enabled,online:p.online,auto:p.auto,
     source:p.source,remaining:day<p.day?0:Math.max(0,budget.daily-(day===p.day?used(p):0)),
     reason:blocked(p,day,window,busy),busy,failed:p.failed,
     sources:keys.map(label),saved:p.saved.map(label),

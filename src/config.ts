@@ -23,6 +23,7 @@ export function isPetImageDataUrl(value: unknown): value is string {
 }
 
 export interface CityLifeConfigSection extends WorldSection {
+  toolMountMode?: 'slim' | 'all';
   amapJsKey?: string;
   amapJsSecurityCode?: string;
   baiduAk?: string;
@@ -45,6 +46,7 @@ export interface CityLifeConfigSection extends WorldSection {
   imageWindowStart: string;
   imageWindowEnd: string;
   comfyUrl: string;
+  comfyRoot?: string;
   checkpointName: string;
   imageBackend: 'comfy' | 'cloud';
   cloudImageApiBase: string;
@@ -63,6 +65,7 @@ export interface CityLifeConfigSection extends WorldSection {
 /** World defaults strictly leave `enabled: false` per Cortico assembly rules. */
 export const CITY_LIFE_DEFAULTS: CityLifeConfigSection = {
   enabled: false,
+  toolMountMode: 'slim',
   amapJsKey: "",
   amapJsSecurityCode: "",
   baiduAk: "",
@@ -85,6 +88,7 @@ export const CITY_LIFE_DEFAULTS: CityLifeConfigSection = {
   imageWindowStart: '07:00',
   imageWindowEnd: '22:00',
   comfyUrl: 'http://127.0.0.1:8188',
+  comfyRoot: '',
   checkpointName: '',
   imageBackend: 'comfy',
   cloudImageApiBase: '',
@@ -113,6 +117,7 @@ export function cityLifeConfigGroups(language: Language = 'zh'): ConfigGroup[] {
           ? '设定所在城市、桌宠称呼、雨天改排与默认头像外观。'
           : 'Configure city name, pet display name, avatar style, and weather rules.',
         properties: {
+          'worlds.city-life.toolMountMode': { type: 'string', title: isZh ? '工具挂载模式' : 'Tool mount mode', enum: ['slim','all'] },
           'worlds.city-life.amapJsKey': { type: 'string', title: isZh ? '高德 JS Key' : 'amapJsKey' },
           'worlds.city-life.amapJsSecurityCode': { type: 'string', title: isZh ? '高德安全码' : 'amapJsSecurityCode' },
           'worlds.city-life.baiduAk': { type: 'string', title: isZh ? '百度 AK' : 'baiduAk' },
@@ -222,6 +227,9 @@ export function cityLifeConfigGroups(language: Language = 'zh'): ConfigGroup[] {
             type: 'string',
             title: isZh ? 'ComfyUI 地址' : 'ComfyUI URL',
           },
+          'worlds.city-life.comfyRoot': {
+            type:'string',title:isZh?'ComfyUI 根目录（可选，离线发现 LoRA）':'ComfyUI root for optional offline LoRA discovery',
+          },
           'worlds.city-life.checkpointName': {
             type: 'string',
             title: isZh ? '指定大模型文件名（留空自动探测）' : 'Checkpoint Filename (Auto if Empty)',
@@ -253,7 +261,7 @@ export function cityLifeConfigGroups(language: Language = 'zh'): ConfigGroup[] {
           },
           'worlds.city-life.dailyImageQuota': {
             type: 'number',
-            title: isZh ? '每日日常配图上限（0–6 张）' : 'Daily Image Quota (0-6)',
+            title: isZh ? '每日日常配图上限（0 不限）' : 'Daily Image Quota (0 unlimited)',
           },
           'worlds.city-life.weeklyComicQuota': {
             type: 'number',

@@ -1,3 +1,6 @@
+import {mountApiCenter} from './api_center_panel.ts';
+import {askPage} from './device_ui.ts';
+import {mountMedia} from './media_panel.ts';
 /**
  * Coopanion WebUI Client Bundle for `world:city-life`.
  * Communicates strictly via `ctx.invoke` / `ctx.invokeBinary` (type-only `cortico/*` import).
@@ -86,15 +89,15 @@ function renderPort(root:any,pc:any,send:any,busy:boolean){
       preview.textContent="检测到 3 款游戏 · "+sum(data)+" 局，当前 "+sum(before)+" 局。"+
         (same?"存档相同。":hint);
       apply.disabled=!!blocked||same;
-      apply.onclick=()=>{
-        if(apply.disabled || !confirm("替换当前角色的累计战绩和偏好？仅保留最近一次导入前的备份。"))return;
+      apply.onclick=async()=>{
+        if(apply.disabled || !await askPage("替换当前角色的累计战绩和偏好？仅保留最近一次导入前的备份。"))return;
         apply.disabled=true;
         send("pc_import",{before,data});
       };
     }catch{preview.textContent="内容无法识别，请重新粘贴。";}
   }
-  undo.onclick=()=>{
-    if(!undo.disabled && confirm("恢复当前角色上次导入前的战绩和偏好？")){
+  undo.onclick=async()=>{
+    if(!undo.disabled && await askPage("恢复当前角色上次导入前的战绩和偏好？")){
       undo.disabled=true;
       send("pc_undo",{before});
     }
@@ -117,6 +120,7 @@ interface CityPoi {
 }
 
 interface LifeBlock {
+  free_time?: {start:string,end:string};
   block_id: string;
   start_at: string;
   end_at: string;
@@ -223,6 +227,7 @@ interface StateSnapshot {
     imageWindowStart: string;
     imageWindowEnd: string;
     comfyUrl: string;
+    comfyRoot?: string;
     checkpointName: string;
     imageBackend?: 'comfy' | 'cloud';
     cloudImageApiBase?: string;
@@ -450,13 +455,14 @@ const consolePanel: WebUiPanel = {
         </section>
 
         <section id="cl-tab-settings" class="cl-panel" hidden>
+          <div id="cl-api-center" class="cl-card"></div>
           <div class="cl-grid-3">
             <div class="cl-card">
               <strong>免截图自动导图</strong>
               <p class="cl-muted">填城市名或地标即可通过 OpenStreetMap 抓图；如有高德 Web Key 也可填上。</p>
               <div class="cl-field"><label>城市 / 地标<input id="cl-import-addr" class="cl-input" value="上海人民广场"></label></div>
               <div class="cl-field"><label>半径（公里）<input id="cl-import-radius" class="cl-input" type="number" min="0.5" max="20" step="0.5" value="4"></label></div>
-              <div class="cl-field"><label>高德 Web Key（选填）<input id="cl-amap-key" class="cl-input" type="password" placeholder="留空走 OpenStreetMap"></label></div>
+              <div class="cl-field"><label>高德 Web Key（选填）<input id="cl-amap-key" class="cl-input" type="password" placeholder="留空沿用 API 中心或 OpenStreetMap"></label></div>
               <button id="cl-auto-import" class="cl-btn primary" type="button">一键抓取生成地图</button>
             </div>
             <div class="cl-card">
@@ -479,33 +485,23 @@ const consolePanel: WebUiPanel = {
             <div class="cl-card">
               <strong>AI 自主生活与情绪联动</strong>
               <p><label class="cl-check"><input id="cl-set-autonomy" type="checkbox">开启 AI 每日自主决策与突发事件</label></p>
-              <div class="cl-field"><label>情绪引擎地址（选填）<input id="cl-set-emotion" class="cl-input" type="url" placeholder="同一 Coopanion 内联动可留空"></label></div>
               <button id="cl-save-autonomy" class="cl-btn" type="button">保存自主生活设置</button>
             </div>
             <div class="cl-card">
-              <strong>场景配图与漫画生图设置（双后端）</strong>
-              <p class="cl-muted">支持本地 ComfyUI 与云端 OpenAI 兼容生图（如 GPT 生图），关闭总开关时全功能不受影响。</p>
-              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-comfy" type="checkbox">启用场景配图 / 漫画生图总开关</label>
+              <strong>配图时段与配额</strong>
+              <p class="cl-muted">生图总开关与后端请在上方 API 中心设置。</p>
               <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-autofill" type="checkbox">允许白天缺图时立刻补画</label>
               <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-diversity" type="checkbox" checked>启用四维防同质化构图（景别×视角×姿态×光影）</label>
-              <div class="cl-field"><label>生图后端<select id="cl-set-imgbackend" class="cl-select"><option value="comfy">本地 ComfyUI</option><option value="cloud">云端生图（OpenAI 兼容 / GPT）</option></select></label></div>
               <div class="cl-grid-2">
-                <div class="cl-field"><label>每日配图上限（0–6）<input id="cl-set-dailyq" class="cl-input" type="number" min="0" max="6" value="2"></label></div>
+                <div class="cl-field"><label>每日配图上限（0 不限）<input id="cl-set-dailyq" class="cl-input" type="number" min="0" max="6" value="2"></label></div>
                 <div class="cl-field"><label>每周漫画上限（0–7）<input id="cl-set-weeklyq" class="cl-input" type="number" min="0" max="7" value="2"></label></div>
               </div>
               <div class="cl-grid-2">
                 <div class="cl-field"><label>窗口开始<input id="cl-set-wstart" class="cl-input" type="time" value="07:00"></label></div>
                 <div class="cl-field"><label>窗口结束<input id="cl-set-wend" class="cl-input" type="time" value="22:00"></label></div>
               </div>
-              <div class="cl-field"><label>本地 ComfyUI 地址<input id="cl-set-comfyurl" class="cl-input" value="http://127.0.0.1:8188"></label></div>
+              <div class="cl-field"><label>ComfyUI 根目录（可选，仅用于离线扫描 models/loras）<input id="cl-set-comfyroot" class="cl-input" autocomplete="off"></label></div>
               <div class="cl-field"><label>本地大模型文件名（留空自动识别）<input id="cl-set-ckpt" class="cl-input" placeholder="留空自动读取 ComfyUI 第一个模型"></label></div>
-              <div class="cl-field"><label>云端 API Base<input id="cl-set-cloudbase" class="cl-input" type="url" placeholder="例如 https://api.openai.com/v1"></label></div>
-              <div class="cl-field"><label>云端 API Key（<span id="cl-set-cloudkey-state">未配置</span>）<input id="cl-set-cloudkey" class="cl-input" type="password" autocomplete="off" placeholder="留空保持不变，填 __CLEAR__ 清空"></label></div>
-              <div class="cl-grid-2">
-                <div class="cl-field"><label>云端模型名<input id="cl-set-cloudmodel" class="cl-input" value="gpt-image-1"></label></div>
-                <div class="cl-field"><label>云端尺寸<input id="cl-set-cloudsize" class="cl-input" value="1024x1024"></label></div>
-              </div>
-              <label class="cl-check" style="margin-bottom:8px"><input id="cl-set-cloudref" type="checkbox">允许向云端上传头像参考图（默认关闭）</label>
               <button id="cl-save-comfy" class="cl-btn primary" type="button">保存生图与配额设置</button>
             </div>
           </div>
@@ -579,7 +575,7 @@ const consolePanel: WebUiPanel = {
           <article class="cl-card"><strong>地点时间线</strong><div id="cl-geo-log"></div></article>
         </section>
         <section id="cl-tab-nest" class="cl-panel cl-life" hidden>
-          <article class="cl-card cl-owner-now"><strong id="cl-now"></strong><div class="cl-life-row" id="cl-quick"></div>
+          <article class="cl-card cl-owner-now"><strong id="cl-now"></strong><p id="cl-cast" hidden></p><div class="cl-life-row" id="cl-quick"></div>
             <form class="cl-life-row" id="cl-owner-now"><input class="cl-input" maxlength="48" name="name" placeholder="自定义状态 · 留空清除"><button class="cl-btn">切换状态</button></form>
           </article>
           <div id="cl-rooms" class="cl-life-grid"></div>
@@ -605,6 +601,9 @@ const consolePanel: WebUiPanel = {
                 <path stroke="#8ad5fc" stroke-linecap="round" d="M15 91h36m18 8h50m32-8h23m39 12h22m-141 6h47M103 24h6m-3-3v6m105-15h4m-2-2v4m-26 18h3m-52 3h2"/>
               </svg><nav id="ph-apps" aria-label="手机应用"></nav>
             <div id="ph-window">
+            <section data-screen="songs shelf"><div id="cm-media"></div></section>
+            <section data-screen="presence"><div class="dv-app" id="presence-app"></div></section>
+            <section data-screen="openReader"><div class="dv-app" id="reader-app"></div></section>
             <section data-screen="stickers"><div id="sticker-app"></div></section>
             <section data-screen="settings"><nav id="ph-more"></nav>
             <div id="phone-wall"></div>
@@ -614,7 +613,7 @@ const consolePanel: WebUiPanel = {
               <label>AI 自主娱乐<input id="ph-leisure" type="checkbox" role="switch" disabled></label>
               <p class="cl-muted" id="ph-decisions"></p>
             </div>
-            <p class="ph-muted">网页阅读仅访问下方固定公开页面，网站可见网络出口。关闭联网会停止请求并取消自主阅读，已有记录保留在本机。</p>
+            <p class="ph-muted">自主阅读使用固定公开页面。开放阅读仅按你的操作访问公开 HTTPS 网址。网站可见网络出口，关闭联网后已有记录保留在本机。</p>
             <details class="cl-card"><summary>模型、生活交接与分享</summary>
               <label>娱乐与时间标记 <select id="ph-model" class="cl-select"><option value="host">宿主认知</option><option value="custom">专用接口</option></select></label>
               <p id="ph-cost" class="cl-muted"></p>
@@ -633,7 +632,9 @@ const consolePanel: WebUiPanel = {
               <div id="qq-drawer" hidden>
               <p id="cl-mail-state"></p><label>允许同城伙伴互发问候<input type="checkbox" id="cl-mail-on" disabled></label>
               <label>加入同城小群<input type="checkbox" id="cl-circle-on" disabled></label>
-              <p class="ph-muted">仅本机同一共享城市。给已开启的伙伴自动问候，私信和小群每天各最多一条。小群至少三位，消息不发到真实 QQ。</p>
+              <label>每日自动私聊上限<input id="cl-mail-limit" type="number" min="1" max="30" step="1" required disabled></label>
+              <button id="cl-mail-save" type="button" disabled>保存上限</button>
+              <p class="ph-muted">仅本机同一共享城市。自动私聊每天 1–30 条，小群至少三位，每天最多自动问候四次。消息不发到真实 QQ。</p>
               </div>
               <input type="search" aria-label="搜索联系人或聊天记录" id="qq-search" placeholder="搜索联系人或聊天记录">
               <div id="cl-inbox"></div></section>
@@ -760,6 +761,8 @@ const consolePanel: WebUiPanel = {
             <label><input id="cl-pc-power" type="checkbox">启用虚拟电脑</label>
           </header>
           <nav id="pc-tiles" aria-label="桌面应用"></nav>
+          <div id="creator-app" class="dv-app" data-panel="creator" hidden></div>
+          <div id="draw-app" class="dv-app" data-panel="draw" hidden></div>
           <div class="cl-life-grid cl-pc-grid" data-panel="games">
             <article class="cl-card"><strong>游戏偏好</strong>
               <label for="cl-pc-favorite">最常玩的游戏</label>
@@ -786,6 +789,7 @@ const consolePanel: WebUiPanel = {
 </details>
           <article data-panel="games" class="cl-card"><strong>游戏库与个人存档</strong><div id="cl-pc-games" class="cl-life-grid cl-pc-games"></div></article>
           <article data-panel="history" class="cl-card"><strong>同城游戏动态</strong><p id="cl-pc-social" class="cl-muted">游戏邀请由现有的同城伙伴互动管理。</p><div id="cl-pc-history"></div></article>
+          <section data-panel="realgame" class="dv-app" id="realgame-app" hidden></section>
           <nav id="pc-bar" aria-label="电脑任务栏"></nav></div>
         </section>
         <section id="cl-tab-digital5" class="cl-panel" hidden></section>
@@ -1206,21 +1210,14 @@ const consolePanel: WebUiPanel = {
         q<HTMLInputElement>('#cl-set-shared').checked = state.settings.enableSharedCity;
         q<HTMLInputElement>('#cl-set-room').value = state.settings.sharedRoomId;
       }
-      q<HTMLInputElement>('#cl-set-comfy').checked = state.settings.enableComfy;
       q<HTMLInputElement>('#cl-set-autofill').checked = state.settings.autoFillImages;
       q<HTMLInputElement>('#cl-set-wstart').value = state.settings.imageWindowStart;
       q<HTMLInputElement>('#cl-set-wend').value = state.settings.imageWindowEnd;
-      q<HTMLInputElement>('#cl-set-comfyurl').value = state.settings.comfyUrl;
+      q<HTMLInputElement>('#cl-set-comfyroot').value = state.settings.comfyRoot||'';
       q<HTMLInputElement>('#cl-set-ckpt').value = state.settings.checkpointName;
-      q<HTMLSelectElement>('#cl-set-imgbackend').value = state.settings.imageBackend || 'comfy';
       q<HTMLInputElement>('#cl-set-diversity').checked = state.settings.enableCompositionDiversity !== false;
       q<HTMLInputElement>('#cl-set-dailyq').value = String(state.settings.dailyImageQuota ?? 2);
       q<HTMLInputElement>('#cl-set-weeklyq').value = String(state.settings.weeklyComicQuota ?? 2);
-      q<HTMLInputElement>('#cl-set-cloudbase').value = state.settings.cloudImageApiBase || '';
-      q('#cl-set-cloudkey-state').textContent = state.settings.hasCloudImageKey ? '已安全保存' : '未配置';
-      q<HTMLInputElement>('#cl-set-cloudmodel').value = state.settings.cloudImageModel || 'gpt-image-1';
-      q<HTMLInputElement>('#cl-set-cloudsize').value = state.settings.cloudImageSize || '1024x1024';
-      q<HTMLInputElement>('#cl-set-cloudref').checked = state.settings.cloudImageUseRef === true;
       if (statusMsg) q('#cl-action-msg').textContent = statusMsg;
 
       renderScheduleRows();
@@ -1855,7 +1852,6 @@ const consolePanel: WebUiPanel = {
     let travelHint: { query: string; scene: string } | undefined;
     let jobHint: { name: string; scene: string } | undefined;
     let savedAutonomy: boolean | undefined;
-    let savedEmotionUrl: string | undefined;
 
     function updateOptions(id: string, options: Array<[string, string]>, preferred: string) {
       const control = select(id);
@@ -1880,11 +1876,7 @@ const consolePanel: WebUiPanel = {
       if (savedAutonomy === undefined || input('set-autonomy').checked === savedAutonomy) {
         input('set-autonomy').checked = settings.enableAiAutonomy;
       }
-      if (savedEmotionUrl === undefined || input('set-emotion').value === savedEmotionUrl) {
-        input('set-emotion').value = settings.emotionEngineUrl;
-      }
       savedAutonomy = settings.enableAiAutonomy;
-      savedEmotionUrl = settings.emotionEngineUrl;
       q('#cl-job-status').textContent = career.job.name + ' · 本周已工作 ' + career.workedHours + ' 小时 · 待结工资 ' + yen(career.pendingWeeklyWage)
         + ' · 标准周 ' + career.job.hours * 5 + ' 小时 / ' + yen(career.job.hours * 5 * career.job.hourlyRate);
       const interview = career.lastInterview;
@@ -1981,15 +1973,10 @@ const consolePanel: WebUiPanel = {
     }
 
     bindCareer('save-autonomy', async () => {
-      const url = value('set-emotion');
-      if (url && (!input('set-emotion').checkValidity() || !/^https?:\/\//i.test(url))) {
-        throw new Error('情绪引擎地址须以 http:// 或 https:// 开头');
-      }
       const enabled = input('set-autonomy').checked;
-      const res = await rpc<{ state: StateSnapshot }>('saveSettings', { enableAiAutonomy: enabled, emotionEngineUrl: url });
+      const res = await rpc<{ state: StateSnapshot }>('saveSettings', { enableAiAutonomy: enabled });
       state = res.state;
       savedAutonomy = enabled;
-      savedEmotionUrl = input('set-emotion').value;
       renderAll();
       return '自主生活设置已保存';
     }, false);
@@ -2115,19 +2102,25 @@ const consolePanel: WebUiPanel = {
       geo.replaceChildren();
     }
     signal.addEventListener('abort',clearMap,{once:true});
-    function loadMap(x:Extras) {
+    let previewKey='',previewCode='';
+    const showCenter=mountApiCenter(q('#cl-api-center'),a=>rpc('apiCenter',a),refreshState,(key,code)=>{
+      previewKey=key==='__CLEAR__'?'':key;
+      previewCode=code==='__CLEAR__'?'':code;
+      clearMap();
+    });
+    function loadMap() {
       const host = window as any;
       if (host.AMap?.Map) return Promise.resolve(host.AMap);
       if (!sdk) sdk = new Promise((resolve,reject)=>{
         const script = document.createElement('script');
-        if (x.amapJsSecurityCode) host._AMapSecurityConfig = {securityJsCode:x.amapJsSecurityCode};
+        if (previewCode) host._AMapSecurityConfig = {securityJsCode:previewCode};
         const timeout = window.setTimeout(fail,8000);
         function fail() {
           clearTimeout(timeout); script.remove(); sdk=undefined; reject(Error('高德加载失败'));
         }
         script.onerror=fail;
         script.onload=()=>{ clearTimeout(timeout); if(host.AMap?.Map) resolve(host.AMap); else fail(); };
-        script.src='https://webapi.amap.com/maps?v=2.0&key='+encodeURIComponent(x.amapJsKey!);
+        script.src='https://webapi.amap.com/maps?v=2.0&key='+encodeURIComponent(previewKey!);
         document.head.append(script);
       });
       return sdk;
@@ -2135,7 +2128,7 @@ const consolePanel: WebUiPanel = {
     async function showMap(x:Extras) {
       const mode = layer.selectedIndex;
       const places = x.realPlaces;
-      const key = JSON.stringify([mode,places,x.homeRadiusM,x.amapJsKey]);
+      const key = JSON.stringify([mode,places,x.homeRadiusM,previewKey]);
       if (mapKey===key) return;
       clearMap();
       mapKey=key;
@@ -2160,13 +2153,13 @@ const consolePanel: WebUiPanel = {
           ring.append(pin);
         });
       }
-      if (!mode || !x.amapJsKey || !center) {
-        diagram(mode&&!x.amapJsKey?'未配置高德 Key，已显示示意圈':'示意圈 · 圈外地点沿边缘标记');
+      if (!mode || !previewKey || !center) {
+        diagram(mode&&!previewKey?'请在 API 中心输入本次预览的高德 JS 凭据，当前显示示意圈':'示意圈 · 圈外地点沿边缘标记');
         return;
       }
       note.textContent='正在加载高德地图…';
       try {
-        const A=await loadMap(x);
+        const A=await loadMap();
         if (token!==generation) return;
         const origin=[center.lon,center.lat];
         layerMap=new A.Map(geo,{center:origin,zoom:Math.max(5,Math.min(18,Math.round(15-Math.log2(x.homeRadiusM/500)))),
@@ -2234,7 +2227,7 @@ const consolePanel: WebUiPanel = {
           void ctx.invoke<string>('homeAction',[{action:'preview',name,file}]).then(data=>{
             if(data) img.src='data:image/jpeg;base64,'+data;
           }).catch(()=>{img.alt='图片不可用';});
-          button(el,'删除照片',()=>{if(confirm('删除这张实景？')) void act('removePhoto',{name,file});});
+          button(el,'删除照片',async()=>{if(await askPage('删除这张实景？')) void act('removePhoto',{name,file});});
         }
         if(p.photos.length<3){
           const input=document.createElement('input'); input.type='file'; input.accept='image/jpeg,image/png,image/webp';
@@ -2248,12 +2241,17 @@ const consolePanel: WebUiPanel = {
           (form.elements.namedItem('temporary') as HTMLInputElement).checked=p.temporary;
           form.scrollIntoView({block:'nearest'});
         });
-        button(el,'移除',()=>{if(confirm('同时删除该地点及全部参考图？')) void act('removePlace',{name});});
+        button(el,'移除',async()=>{if(await askPage('同时删除该地点及全部参考图？')) void act('removePlace',{name});});
       });
+    }
+    function renderCast(p:Extras['presence']){
+      q('#cl-now').textContent='👑 主人此刻 · '+(p.ownerLabel||'还没有状态');
+      q('#cl-cast').hidden=!p.enabled;
+      q('#cl-cast').textContent='投屏 · '+(p.label||'等待报备')+(p.hint?' · 伙伴正在陪伴':'');
     }
     function renderNest(x:Extras,s:StateSnapshot) {
       const h=x.home;
-      q('#cl-now').textContent='👑 主人此刻 · '+(h.owner||'还没有状态');
+      renderCast(x.presence);
       const box=q('#cl-rooms'); box.replaceChildren();
       card(box,h.lights?'💡 '+h.lights+' 开了灯':'全屋熄灯', '在家 · '+(h.residents.join('、')||'大家都出去了'));
       card(box,'公共区 · 客厅沙发 / 厨房餐桌 / 阳台窗台','我在'+h.corner);
@@ -2331,14 +2329,33 @@ const consolePanel: WebUiPanel = {
       q<HTMLSelectElement>('#pv-room').selectedIndex=0;
       q('#cinema').scrollIntoView({block:'nearest'});
     });
+    const showMedia=mountMedia(q('#cm-media'),args=>ctx.invoke('cityMedia',[args]),()=>shown?.owner||'');
+    const showCast=mountPresence(q('#presence-app'),a=>ctx.invoke('presence',[a]),a=>ctx.invoke('idleCouse',[a]));
+    const showGame=mountRealGame(q('#realgame-app'),a=>ctx.invoke('realGame',[a]),ctx.signal);
+    const showReader=mountOpenReader(q('#reader-app'),a=>ctx.invoke('openReader',[a]));
+    const showCreator=mountCreator(q('#creator-app'),a=>ctx.invoke('creatorStudio',[a]),ctx.signal,a=>rpc('apiCenter',a));
+    const showDraw=mountDraw(q('#draw-app'),a=>ctx.invoke('drawStudio',[a]),d=>{
+      if(d==='phone')loadPhoneWall();
+      if(d==='pc')loadPcWall();
+    });
+    const phText=q('#ph-text');
+    phText.before(fold(phText));
     const refreshStickers=mountStickers(q('#sticker-app'),args=>ctx.invoke('stickers',[args]),()=>phoneCall());
+    ctx.signal?.addEventListener('abort',()=>void showMedia('home'));
     const apps:Record<string,[string,string]>={
+      realgame:['真实游戏','M3 4h18v14H3zM8 21h8M12 18v3M6 11h5M8.5 8.5v5M15 12h.1M18 10h.1'],
       home:['首页','M3 11 12 3l9 8v10H3ZM10 21v-7h4v7'],
       video:['视频','M3 6h18v15H3ZM8 2l4 4 4-4M9 11v4m6-4v4'],
       read:['阅读','M2 5q5-2 10 0 5-2 10 0v15q-5-2-10 0-5-2-10 0ZM12 5v15'],
       saved:['收藏','M12 2l3 6 7 1-5 5 1 8-6-4-6 4 1-8-5-5 7-1Z'],
       settings:['权限','M7 8a5 5 0 1 1 10 0 5 5 0 0 1-10 0M4 21a8 7 0 0 1 16 0'],
       alerts:['通知','M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3ZM10 21h4'],
+      songs:['音乐','M9 18V5l12-3v13M9 18a3 3 0 1 1-3-3h3M21 15a3 3 0 1 1-3-3h3'],
+      shelf:['书房','M4 4h4v16H4zM10 4h4v16h-4zM16 5l4-1 3 15-4 1z'],
+      presence:['投屏','M3 10V4h18v15h-7M3 14a6 6 0 0 1 6 6M3 10a10 10 0 0 1 10 10M3 18v2h2'],
+      openReader:['开放阅读','M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2q-9 10 0 20M12 2q9 10 0 20'],
+      creator:['创作','M3 7h18v13H3zM3 7V4l17-2 1 5M8 4l3 3m3-4 3 4M10 11l5 3-5 3z'],
+      draw:['画室','M9 14 19 3q4-2 2 2L11 16M9 14q-5-1-5 4l-2 3q10 1 9-5Z'],
       stickers:['表情包','M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M7 14q5 7 10 0M8 9h1m6 0h1'],
       chat:['虚拟 QQ','M3 4h18v13H9l-5 4v-4H3ZM8 10h.1M12 10h.1M16 10h.1'],
       notes:['记事本','M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3'],
@@ -2373,7 +2390,9 @@ const consolePanel: WebUiPanel = {
       if(key==='pc'){tab('computer');return;}
       if(key==='tv'){tab('tv');return;}
       if(['career','economy'].includes(key)){tab(key);return;}
-      shell.dataset.screen=key;
+      shell.dataset.screen=key;void showMedia(key);
+      if(key==='presence')void showCast();
+      if(key==='openReader')void showReader();
       if(key==='stickers')void refreshStickers();
       q('#ph-name').textContent=shown?shown.name+'的手机':'虚拟手机';
       shell.querySelectorAll<HTMLElement>('[data-screen]').forEach(n=>n.hidden=!n.dataset.screen!.split(' ').includes(key));
@@ -2387,17 +2406,20 @@ const consolePanel: WebUiPanel = {
       if(key==='tv'||key==='home'){tab(key==='tv'?'tv':'phone');return;}
       q('#pc-display').scrollTop=0;
       q('#pc-display').dataset.app=key;
+      void showGame(key==='realgame');
+      if(key==='draw')void showDraw();
+      if(key==='creator')void showCreator();
       refreshPlayApps();
       q('#pc-tiles').hidden=key!=='desktop';
       q('#pc-display').querySelectorAll<HTMLElement>('[data-panel]').forEach(n=>n.hidden=n.dataset.panel!==key);
       q<HTMLDetailsElement>('#pc-port').open=key==='port';
       q('#pc-bar').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.open===key)));
     }
-    makeMenu('#ph-apps',['video','read','saved','alerts','chat','notes','journal','stickers'],screen);
+    makeMenu('#ph-apps',['video','read','saved','alerts','chat','notes','journal','stickers','songs','shelf','presence','openReader'],screen);
     makeMenu('#ph-more',['career','economy','tv','pc'],screen);
     makeMenu('#ph-dock',['home','video','read','settings'],screen);
-    makeMenu('#pc-tiles',['career','economy','games','history','port','tv','tavern','trpg'],desktop);
-    makeMenu('#pc-bar',['desktop','games','history','port','tavern','trpg','home'],desktop);
+    makeMenu('#pc-tiles',['career','economy','games','realgame','history','port','tv','tavern','trpg','draw','creator'],desktop);
+    makeMenu('#pc-bar',['desktop','games','realgame','history','port','tavern','trpg','home'],desktop);
     screen('home');desktop('desktop');
     const memo=q<HTMLTextAreaElement>('#cl-note');
     let thread='';
@@ -2408,6 +2430,14 @@ const consolePanel: WebUiPanel = {
       q('#qq-settings').setAttribute('aria-expanded',String(!drawer.hidden));
     };
     search.oninput=()=>updateMailbox(shown,false);
+    const mailLimit=q<HTMLInputElement>('#cl-mail-limit'),saveLimit=q<HTMLButtonElement>('#cl-mail-save');
+    let editingLimit=false;
+    mailLimit.oninput=()=>editingLimit=true;
+    saveLimit.onclick=async()=>{
+      if(!mailLimit.reportValidity())return;
+      editingLimit=false;
+      await phoneCall('mail_limit',mailLimit.valueAsNumber);
+    };
     function updateMailbox(p:PhoneView|undefined,switched:boolean){
       const box=p?.pocket;
       if(switched){memo.value=search.value=thread='';}
@@ -2417,6 +2447,9 @@ const consolePanel: WebUiPanel = {
       q('#ph-apps [data-open=alerts]').classList.toggle('lit',!!(box?.unread||p?.cinema));
       q('#cl-mail-state').textContent=!box?.available?'请开启手机、共享城市、社交和自主生活。':box.enabled?'在线伙伴 '+box.peers.length+' 位':'虚拟 QQ 未开启';
       const enabled=q<HTMLInputElement>('#cl-mail-on'),circle=q<HTMLInputElement>('#cl-circle-on');
+      if(switched)editingLimit=false;
+      if(!editingLimit)mailLimit.value=String(p?.mailDailyLimit??6);
+      mailLimit.disabled=saveLimit.disabled=!p?.enabled;
       enabled.checked=!!box?.enabled;circle.checked=!!box?.group;
       enabled.disabled=!box?.available&&!box?.enabled;circle.disabled=!box?.enabled;
       q<HTMLButtonElement>('#cl-note-save').disabled=!p?.enabled||!box||box.notes.length>=50;
@@ -2476,7 +2509,7 @@ const consolePanel: WebUiPanel = {
         }
         if(!inbox.childElementCount)inbox.textContent=keyword?'没有匹配的会话':q('#cl-mail-state').textContent||'还没有聊天记录';
       }
-      for(const n of box.notes)row('#cl-notes',new Date(n.at).toLocaleString(),n.text,'删除',()=>{if(confirm('删除这条笔记？'))void phoneCall('note_delete',n.id);});
+      for(const n of box.notes)row('#cl-notes',new Date(n.at).toLocaleString(),n.text,'删除',async()=>{if(await askPage('删除这条笔记？'))void phoneCall('note_delete',n.id);});
     }
     q('#cl-open-mail').onclick=()=>screen('chat');
     for(const [id,action] of [['cl-mail-on','pocket_on'],['cl-circle-on','pocket_group']]){
@@ -2562,9 +2595,9 @@ const consolePanel: WebUiPanel = {
           const field=q<HTMLInputElement>('#pv-input');field.value=key;videoOptions();field.focus();
           field.scrollIntoView({block:'center'});
         }).disabled=locked||!p.enabled;
-        button(tools,'公开热评',()=>{if(confirm('只读取这条视频的公开热评？会向 B 站提交视频编号。'))void phoneCall('comments',key)}).disabled=locked||!p.online;
-        if(!item.group&&p.channel.target)button(tools,'分享给绑定 QQ',()=>{
-          if(confirm('确认用 '+p.channel.sender+' 私聊 '+p.channel.target+'，只发送 '+key+' 公开链接？'))void phoneCall('share_qq',{key,binding:p.channel.binding});
+        button(tools,'公开热评',async()=>{if(await askPage('只读取这条视频的公开热评？会向 B 站提交视频编号。'))void phoneCall('comments',key)}).disabled=locked||!p.online;
+        if(!item.group&&p.channel.target)button(tools,'分享给绑定 QQ',async()=>{
+          if(await askPage('确认用 '+p.channel.sender+' 私聊 '+p.channel.target+'，只发送 '+key+' 公开链接？'))void phoneCall('share_qq',{key,binding:p.channel.binding});
         }).disabled=locked||!p.online;
         button(tools,'分享草稿',()=>{
           const field=document.createElement('textarea');field.readOnly=true;
@@ -2572,7 +2605,7 @@ const consolePanel: WebUiPanel = {
           field.setAttribute('aria-label','本地草稿，未发送');field.style.width='100%';field.style.boxSizing='border-box';
           card.querySelector('textarea[readonly]')?.remove();card.append(field);field.focus();field.select();
         });
-        button(tools,'删除',()=>{if(confirm('删除这一条手记和收藏？试播详情和独立记忆保留。'))void phoneCall('journal_delete',{key})});
+        button(tools,'删除',async()=>{if(await askPage('删除这一条手记和收藏？试播详情和独立记忆保留。'))void phoneCall('journal_delete',{key})});
         const score=document.createElement('select');score.setAttribute('aria-label','我的评分');
         score.add(new Option('未评分',''));for(let i=1;i<=10;i++)score.add(new Option(i+' / 10',String(i)));
         score.value=item.rating?String(item.rating):'';edit.append(score);
@@ -2586,20 +2619,20 @@ const consolePanel: WebUiPanel = {
       if(!next.learning)next.ideas=false;
       void phoneCall('video_options',next);
     }
-    q<HTMLSelectElement>('#pj-feed').onchange=()=>{
+    q<HTMLSelectElement>('#pj-feed').onchange=async()=>{
       const el=q<HTMLSelectElement>('#pj-feed');
-      if(el.value==='search'||confirm('允许按兴趣选片时额外读取公开候选？相关推荐会向 B 站提交最近观看的 BV 号，未匹配时回到主题搜索。'))movieOptions('feed',el.value);
+      if(el.value==='search'||await askPage('允许按兴趣选片时额外读取公开候选？相关推荐会向 B 站提交最近观看的 BV 号，未匹配时回到主题搜索。'))movieOptions('feed',el.value);
       else el.value=shown?.feed??'search';
     };
-    for(const key of ['learning','ideas','invite'] as const)journalBtn(key).onclick=()=>{
+    for(const key of ['learning','ideas','invite'] as const)journalBtn(key).onclick=async()=>{
       if(!shown)return;
       const msg={learning:'使用本机手记偏好影响选题？不读取个人批注。',ideas:'允许把兴趣灵感放入未来居家空闲段？不触发消费。',invite:'授权每天至多一次在客厅自动发起或接受约看？本机同城可见候选片号、主题和参与名称，房主会联网扣一次额度，按已开权限调用模型。'}[key];
-      if(shown[key]||confirm(msg))movieOptions(key,!shown[key]);
+      if(shown[key]||await askPage(msg))movieOptions(key,!shown[key]);
     };
-    journalBtn('toggle').onclick=()=>{
-      if(shown?.journal||confirm('为当前伙伴开启本机观影记录？保存片号、观看信息和已核实来源的感想及评分，不保存原始字幕、图片或音轨。'))void phoneCall(shown?.journal?'journal_off':'journal_on');
+    journalBtn('toggle').onclick=async()=>{
+      if(shown?.journal||await askPage('为当前伙伴开启本机观影记录？保存片号、观看信息和已核实来源的感想及评分，不保存原始字幕、图片或音轨。'))void phoneCall(shown?.journal?'journal_off':'journal_on');
     };
-    journalBtn('clear').onclick=()=>{if(confirm('清空当前伙伴的手记、收藏和评分？试播详情与独立记忆保留，今日额度不变。'))void phoneCall('journal_clear')};
+    journalBtn('clear').onclick=async()=>{if(await askPage('清空当前伙伴的手记、收藏和评分？试播详情与独立记忆保留，今日额度不变。'))void phoneCall('journal_clear')};
     for(const id of ['all','stars','rated','prev','next'])journalBtn(id).onclick=()=>{
       if(!shown)return;
       if(id==='all'||id==='stars'||id==='rated'){ratedOnly=id==='rated';favoritesOnly=id==='stars';journalPage=0;}else journalPage+=id==='prev'?-1:1;
@@ -2627,11 +2660,11 @@ const consolePanel: WebUiPanel = {
     const secs=q<HTMLInputElement>('#pv-seconds'),times=q<HTMLInputElement>('#pv-daily');
     for(const key of ['guest','login','personal'])q('#edge-'+key).onclick=()=>void phoneCall('edge_'+key);
     q('#edge-refresh').onclick=()=>void phoneCall();
-    q('#pv-set').onclick=()=>{
-      if(secs.reportValidity()&&times.reportValidity()&&confirm('保存当前伙伴的观看上限？已用次数保留，已有的自主播放授权将按新上限执行。'))
+    q('#pv-set').onclick=async()=>{
+      if(secs.reportValidity()&&times.reportValidity()&&await askPage('保存当前伙伴的观看上限？已用次数保留，已有的自主播放授权将按新上限执行。'))
         void phoneCall('video_limits',{seconds:secs.valueAsNumber,daily:times.valueAsNumber});
     };
-    q('#pv-reset').onclick=()=>{if(confirm('恢复当前档位？视频与网页重新共用额度，单次最多 90 秒。'))void phoneCall('video_limits','preset');};
+    q('#pv-reset').onclick=async()=>{if(await askPage('恢复当前档位？视频与网页重新共用额度，单次最多 90 秒。'))void phoneCall('video_limits','preset');};
     function drawPhone(p:PhoneView){
       const field=q<HTMLInputElement>('#pv-input');
       const switched=shown?.owner!==p.owner;
@@ -2732,6 +2765,9 @@ const consolePanel: WebUiPanel = {
       if(switched&&shell.dataset.screen==='stickers')void refreshStickers();
       showBook(p,switched);
       shown=p;
+      if(switched&&shell.dataset.screen==='presence')void showCast();
+      if(switched&&shell.dataset.screen==='openReader')void showReader();
+      if(switched)void showMedia(shell.dataset.screen||"home");
       videoOptions();
       const btn=(k:string)=>q<HTMLButtonElement>('#ph-'+k);
       const model=q<HTMLSelectElement>('#ph-model');model.value=p.decisionModel;
@@ -2831,17 +2867,17 @@ const consolePanel: WebUiPanel = {
     }
     for(const [id,on,off] of [['power','on','off'],['online','online','offline'],['auto','auto','manual'],['handoff','handoff_on','handoff_off'],['leisure','leisure_on','leisure_off']]){
       const input=q<HTMLInputElement>('#ph-'+id);
-      input.addEventListener('change',()=>{
+      input.addEventListener('change',async()=>{
         const yes=input.checked;
         input.checked=!yes;
-        if(yes&&id==='online'&&!confirm('允许此手机访问猫、月球、火星、Python 和 MDN 五个公开页面？站点可见网络出口。开启后仍需手动阅读或另行允许自主阅读。'))return;
-        if(yes&&id==='handoff'&&!confirm('将当前角色的特质、衣物、心愿和兴趣作为环境背景提供给宿主模型？不复制任何会话原文。'))return;
-        if(yes&&id==='leisure'&&!confirm('允许使用 '+shown?.decisionSource+' 在生成剧本时分析在家活动与时间，并按行事特质、兴趣、心情、活动统计选择已授权的娱乐？选择每天最多两次，剧本标记另计，可能产生费用。'))return;
-        if(yes&&id==='auto'&&!confirm('允许白天在家空闲时自主访问所选网页？与手动阅读共用每天两次额度。'))return;
+        if(yes&&id==='online'&&!await askPage('允许此手机访问五个预设页面，以及你在开放阅读中提交的公开 HTTPS 网址和订阅？站点可见网络出口。自主阅读需另行开启。'))return;
+        if(yes&&id==='handoff'&&!await askPage('将当前角色的特质、衣物、心愿和兴趣作为环境背景提供给宿主模型？不复制任何会话原文。'))return;
+        if(yes&&id==='leisure'&&!await askPage('允许使用 '+shown?.decisionSource+' 在生成剧本时分析在家活动与时间，并按行事特质、兴趣、心情、活动统计选择已授权的娱乐？选择每天最多两次，剧本标记另计，可能产生费用。'))return;
+        if(yes&&id==='auto'&&!await askPage('允许白天在家空闲时自主访问所选网页？与手动阅读共用每天两次额度。'))return;
         void phoneCall(yes?on:off);
       },{signal});
     }
-    q('#pv-start').onclick=()=>{
+    q('#pv-start').onclick=async()=>{
       const raw=q<HTMLInputElement>('#pv-input').value.trim();
       const match=/^(?:https:\/\/www\.bilibili\.com\/video\/)?(BV[0-9A-Za-z]{10})\/?(?:\?([^#\s]*))?(?:#[^\s]*)?$/.exec(raw);
       const parts=new URLSearchParams(match?.[2]||'').getAll('p');
@@ -2854,58 +2890,65 @@ const consolePanel: WebUiPanel = {
       const extra=(note&&q<HTMLInputElement>('#pv-vision').checked?'最多发送 '+shown?.budget.frames+' 帧至 '+shown?.visionOrigin+'。':'')+
         (note&&q<HTMLInputElement>('#pv-voice').checked?'最多发送 7 秒视频音轨至 '+shown?.asrOrigin+'。':'');
       const policy=note?'允许把最多 360 字实播字幕和时间点发送给宿主模型生成观后感，可能产生费用。':'不调用模型。';
-      if(confirm('仅授权 '+subject+' 一次。'+policy+extra+'空闲时可能立即开始。尝试后扣一次额度，失败或撤销不退还。')){
+      if(await askPage('仅授权 '+subject+' 一次。'+policy+extra+'空闲时可能立即开始。尝试后扣一次额度，失败或撤销不退还。')){
         q<HTMLButtonElement>('#pv-start').disabled=true;
         void phoneCall(auto?(note?'video_interest_note':'video_interest'):(note?'video_note':'video_once'),
           auto?q<HTMLInputElement>('#pv-hint').value:raw);
       }
     };
     for(const [key,minutes] of [['eco',3],['standard',15],['immersive',60]] as const){
-      q('#pv-'+key).onclick=()=>{
+      q('#pv-'+key).onclick=async()=>{
         if(!shown||shown.profile===key)return;
-        if(confirm('切换至每天最多 '+minutes+' 分钟？已用额度保留，自主选片、连看、自主约看和持续模型授权关闭，需重新开启。'))void phoneCall('video_profile',{profile:key});
+        if(await askPage('切换至每天最多 '+minutes+' 分钟？已用额度保留，自主选片、连看、自主约看和持续模型授权关闭，需重新开启。'))void phoneCall('video_profile',{profile:key});
       };
     }
     for(const key of ['ai','images','audio','talk'] as const){
       const el=q<HTMLInputElement>('#pv-'+key);
-      el.onchange=()=>{
+      el.onchange=async()=>{
         const p=shown;if(!p)return;
         const on=el.checked;el.checked=!on;
         const info={ai:'持续允许自主选题和实播文字观后感，每条最多两次宿主模型请求。',images:'每条最多发送 '+p.budget.frames+' 帧到 '+p.visionOrigin+'，画面概括交给宿主。',audio:'每条最多发送 7 秒视频音轨到 '+p.asrOrigin+'，转写交给宿主。',talk:'与本机同城伙伴共享本场讨论文字，交给各自的宿主模型，最多 '+p.budget.rounds+' 轮。'};
-        if(on&&!confirm(info[key]+'适用于自主视频或同城放映，授权持续至关闭，可能产生费用。'))return;
+        if(on&&!await askPage(info[key]+'适用于自主视频或同城放映，授权持续至关闭，可能产生费用。'))return;
         const opts={profile:p.profile,ai:p.ai,images:p.images,audio:p.audio,talk:p.talk,
           [key]:key==='images'?(on?p.visionOrigin:undefined):key==='audio'?(on?p.asrOrigin:undefined):on};
         if(!opts.ai){opts.images=opts.audio=undefined;opts.talk=false;}
         void phoneCall('video_profile',opts);
       };
     }
-    q('#pv-watch').onclick=()=>{
-      if(shown?.watch||confirm('持续授权空闲时按兴趣搜索并静音播放 B 站公开视频，每条最多 '+shown?.budget.seconds+' 秒。'+(shown?.budget.custom?'视频每天 ':'每天与网页共享 ')+shown?.budget.daily+' 次，失败计次。'+(shown?.ai?'按已授权项目调用模型。':'不调用模型。')+'新试播会替换试播详情，已收录的手记保留。'))void phoneCall(shown?.watch?'watch_off':'watch_on');
+    q('#pv-watch').onclick=async()=>{
+      if(shown?.watch||await askPage('持续授权空闲时按兴趣搜索并静音播放 B 站公开视频，每条最多 '+shown?.budget.seconds+' 秒。'+(shown?.budget.custom?'视频每天 ':'每天与网页共享 ')+shown?.budget.daily+' 次，失败计次。'+(shown?.ai?'按已授权项目调用模型。':'不调用模型。')+'新试播会替换试播详情，已收录的手记保留。'))void phoneCall(shown?.watch?'watch_off':'watch_on');
     };
-    q('#pv-pair').onclick=()=>{
-      if(shown?.pair||confirm('允许同一空闲段连续播放两条？第二条也消耗一次额度。'))void phoneCall(shown?.pair?'pair_off':'pair_on');
+    q('#pv-pair').onclick=async()=>{
+      if(shown?.pair||await askPage('允许同一空闲段连续播放两条？第二条也消耗一次额度。'))void phoneCall(shown?.pair?'pair_off':'pair_on');
     };
     q('#pv-social').onclick=()=>{q('#pv-lobby').hidden=!q('#pv-lobby').hidden;};
-    q('#pv-open').onclick=()=>{if(confirm('向同城入座伙伴共享本次 BV 号、名称和放映进度？'))void phoneCall('cinema_open',q<HTMLInputElement>('#pv-film').value.trim());};
-    q('#pv-join').onclick=()=>{if(confirm('以当前角色加入这次放映并共享名称？仅房主联网播放。若本机开启讨论，将使用宿主模型参与。'))void phoneCall('cinema_join',q<HTMLInputElement>('#pv-code').value.trim().toLowerCase());};
-    q('#pv-go').onclick=()=>{if(confirm('立即用房主一次额度静音播放 '+shown?.cinema?.key+'，最多 '+(shown?.cinema?.secondsLimit??shown?.budget.seconds)+' 秒。'+(shown?.ai?'按已授权项目调用模型。':'不调用模型。')+'确认开始？'))void phoneCall('cinema_start',shown?.cinema?.code);};
+    q('#pv-open').onclick=async()=>{if(await askPage('向同城入座伙伴共享本次 BV 号、名称和放映进度？'))void phoneCall('cinema_open',q<HTMLInputElement>('#pv-film').value.trim());};
+    q('#pv-join').onclick=async()=>{if(await askPage('以当前角色加入这次放映并共享名称？仅房主联网播放。若本机开启讨论，将使用宿主模型参与。'))void phoneCall('cinema_join',q<HTMLInputElement>('#pv-code').value.trim().toLowerCase());};
+    q('#pv-go').onclick=async()=>{if(await askPage('立即用房主一次额度静音播放 '+shown?.cinema?.key+'，最多 '+(shown?.cinema?.secondsLimit??shown?.budget.seconds)+' 秒。'+(shown?.ai?'按已授权项目调用模型。':'不调用模型。')+'确认开始？'))void phoneCall('cinema_start',shown?.cinema?.code);};
     q('#pv-leave').onclick=()=>void phoneCall('cinema_leave',shown?.cinema?.code);
-    q('#pv-link').onclick=()=>{
-      if(confirm('将本次感想提交给同一实例的情绪插件？情绪变化最多低档，平常不调轴。清除手机记录不会删除独立记忆。'))void phoneCall('video_remember',shown?.trial?.at);
+    q('#pv-link').onclick=async()=>{
+      if(await askPage('将本次感想提交给同一实例的情绪插件？情绪变化最多低档，平常不调轴。清除手机记录不会删除独立记忆。'))void phoneCall('video_remember',shown?.trial?.at);
     };
-    q('#pv-forget').onclick=()=>{if(!(shown?.trial?.linked||shown?.trial?.reviewId)||confirm('清除手机和手记中对应的本次感想与伙伴评分，保留情绪插件的记忆？'))void phoneCall('video_forget',shown?.trial?.at);};
+    q('#pv-forget').onclick=async()=>{if(!(shown?.trial?.linked||shown?.trial?.reviewId)||await askPage('清除手机和手记中对应的本次感想与伙伴评分，保留情绪插件的记忆？'))void phoneCall('video_forget',shown?.trial?.at);};
     q('#pv-stop').onclick=()=>void phoneCall('video_cancel',shown?.trial?.at);
     ctx.interval(()=>{if(activeTab==='phone'&&!document.hidden&&(shown?.trial?.status==='running'||shown?.cinema))void phoneCall();},2000);
-    q<HTMLSelectElement>('#ph-model').onchange=()=>{
+    q<HTMLSelectElement>('#ph-model').onchange=async()=>{
       const input=q<HTMLSelectElement>('#ph-model'),v=input.value;input.value=shown?.decisionModel||'host';
-      if(confirm('切换后将关闭 AI 自主娱乐，请核对服务后重新授权。'))void phoneCall('model',v);
+      if(await askPage('切换后将关闭 AI 自主娱乐，请核对服务后重新授权。'))void phoneCall('model',v);
     };
-    for(const k of ['login','follow'])q('#ph-'+k).onclick=()=>{if(confirm('仅本次用绑定的独立会话查询 B 站？'))void phoneCall(k)};
+    for(const k of ['login','follow'])q('#ph-'+k).onclick=async()=>{if(await askPage('仅本次用绑定的独立会话查询 B 站？'))void phoneCall(k)};
     q('#ph-refresh').onclick=()=>void phoneCall();
     q('#ph-read').onclick=()=>void phoneCall('read');
     q('#ph-save').onclick=()=>void phoneCall('save',shown?.article?.key);
-    q('#ph-clear').onclick=()=>{if(confirm('清空当前伙伴的阅读、观影手记、收藏和试播记录，关闭记录及视频自动授权？今日次数不会重置。'))void phoneCall('clear');};
+    q('#ph-clear').onclick=async()=>{if(await askPage('清空当前伙伴的网页阅读、观影手记、收藏和试播记录，关闭记录及视频自动授权？今日次数不会重置。书房和同听记录请到书房单独清除。'))void phoneCall('clear');};
     ctx.interval(()=>{if(activeTab==='phone'&&!document.hidden)void phoneCall();},15000);
+    ctx.interval(()=>{
+      if(activeTab==='nest'&&!document.hidden){
+        void ctx.invoke<Extras['presence']>('presence',[{action:'state'}]).then(p=>{
+          if(activeTab==='nest'&&!signal.aborted)renderCast(p);
+        }).catch(()=>{});
+      }
+    },3000);
 
     // Keep device routing and the top-level groups on the same tab state.
     const groups:Record<string,string[]>={
@@ -2936,9 +2979,12 @@ const consolePanel: WebUiPanel = {
       btn.addEventListener('click', () => {
         activeTab = btn.dataset.tab || 'map';
         syncNav();
+        if(activeTab!=='phone')void showMedia('home');
+        if(activeTab==='settings')void showCenter();
         if(activeTab==='tv')tv.open(); else tv.close();
         if(activeTab==='phone'){screen('home');loadPhoneWall();}
         if(activeTab==='computer'){desktop('desktop');loadPcWall();}
+        else void showGame(false);
         if(activeTab==='digital5')refreshPlayApps();
         root.querySelectorAll<HTMLButtonElement>('.cl-tab').forEach((b) => b.classList.toggle('is-active', b === btn));
         void renderExtra();
@@ -3131,27 +3177,17 @@ const consolePanel: WebUiPanel = {
       }
     }, { signal });
     q('#cl-save-comfy').addEventListener('click', () => {
-      const keyInput = q<HTMLInputElement>('#cl-set-cloudkey');
       const patch: Record<string, unknown> = {
-        enableComfy: q<HTMLInputElement>('#cl-set-comfy').checked,
         autoFillImages: q<HTMLInputElement>('#cl-set-autofill').checked,
         enableCompositionDiversity: q<HTMLInputElement>('#cl-set-diversity').checked,
-        imageBackend: q<HTMLSelectElement>('#cl-set-imgbackend').value,
         dailyImageQuota: Number(q<HTMLInputElement>('#cl-set-dailyq').value),
         weeklyComicQuota: Number(q<HTMLInputElement>('#cl-set-weeklyq').value),
         imageWindowStart: q<HTMLInputElement>('#cl-set-wstart').value,
         imageWindowEnd: q<HTMLInputElement>('#cl-set-wend').value,
-        comfyUrl: q<HTMLInputElement>('#cl-set-comfyurl').value,
+        comfyRoot: q<HTMLInputElement>('#cl-set-comfyroot').value,
         checkpointName: q<HTMLInputElement>('#cl-set-ckpt').value,
-        cloudImageApiBase: q<HTMLInputElement>('#cl-set-cloudbase').value,
-        cloudImageModel: q<HTMLInputElement>('#cl-set-cloudmodel').value,
-        cloudImageSize: q<HTMLInputElement>('#cl-set-cloudsize').value,
-        cloudImageUseRef: q<HTMLInputElement>('#cl-set-cloudref').checked,
       };
-      if (keyInput.value.trim()) patch.cloudImageApiKey = keyInput.value.trim();
-      void callAction('saveSettings', [patch], '生图与配额设置已保存').then((ok) => {
-        if (ok) keyInput.value = '';
-      });
+      void callAction('saveSettings', [patch], '生图与配额设置已保存');
     }, { signal });
 
     q('#cl-festival-add').addEventListener('click',()=>{addFestival();markFestivalDirty();},{signal});
@@ -3269,4 +3305,10 @@ const consolePanel: WebUiPanel = {
 const bundle: WebUiClientBundle = { panels: { console: consolePanel } };
 export default bundle;
 
+import {mountPresence} from './presence_panel.ts';
+import {mountRealGame} from './real_game_panel.ts';
+import {mountOpenReader} from './open_reader_panel.ts';
+import {mountCreator} from './creator_panel.ts';
+import {mountDraw} from './draw_panel.ts';
+import {fold} from './device_ui.ts';
 import {mountStickers} from './sticker_panel.ts';

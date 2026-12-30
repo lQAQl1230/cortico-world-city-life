@@ -24,8 +24,8 @@ const campaign = { type:'string', enum:['oneshot','campaign'] };
 export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name:'city_life_send_sticker',tags:['write'],
-    description:'按情绪分类、关键词或对话内容发送库存表情，默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。',
-    parameters:{type:'object',properties:{category:{type:'string'},query:{type:'string'},text:{type:'string'},to_cid:{type:'string'}}},
+    description:'适合用表情回应时可自主发送一张库存表情。同轮只尝试一次。mode=free 随想法自由发，prob 按概率尝试，遵循主人设置。默认发到当前聊天。指定 to_cid 则发送到虚拟 QQ 私聊或 group。',
+    parameters:{type:'object',properties:{mode:{type:'string',enum:['free','prob']},category:{type:'string'},query:{type:'string'},text:{type:'string'},to_cid:{type:'string'}}},
   },
   {
     name: 'citylife_status',
@@ -195,7 +195,29 @@ export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   },
 ];
 
-export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
+export const CORE_TOOLS = ['citylife_status','citylife_plan','citylife_adjust','citylife_memory','citylife_photo'];
+export const TOOL_SWITCHES = {
+  enableTavern: ['city_life_tavern_author','city_life_tavern_invite'],
+  enableTrpg: ['city_life_trpg_author','city_life_trpg_invite'],
+  enableWallet: ['citylife_wallet'], enableCareer: ['citylife_career'],
+  enableBank: ['citylife_bank'], enableTravel: ['citylife_travel'],
+  enableOwnerObservation: ['city_life_update_owner_state'],
+};
+export type ToolPolicy = Partial<Record<keyof typeof TOOL_SWITCHES,boolean>> &
+  {toolMountMode?:'slim'|'all', stickerAvailable?:boolean};
+
+export function mountedToolNames(policy:ToolPolicy) {
+  if (policy.toolMountMode === 'all') return CITY_LIFE_TOOL_DECLS.map(t => t.name);
+  const names = [...CORE_TOOLS];
+  for (const key of Object.keys(TOOL_SWITCHES) as (keyof typeof TOOL_SWITCHES)[]) {
+    if (policy[key] === true) names.push(...TOOL_SWITCHES[key]);
+  }
+  if (policy.stickerAvailable) names.push('city_life_send_sticker');
+  return names;
+}
+
+// Direct callers historically use this as a full handler registry. The World supplies its active policy.
+export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {toolMountMode:'all'}): ToolDef[] {
   const tableTool = (app: 'tavern'|'trpg', author: boolean) => careerToolHandler(async args => {
     const data = { ...args };
     if (!author) {
@@ -329,7 +351,7 @@ export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
       return `已记下一条生活记忆（${saved.category}）：${saved.summary}`;
     },
 
-    city_life_send_sticker: async args=>engine.stickerTool(args),
+    city_life_send_sticker: async (args,ctx)=>engine.stickerTool(args,ctx?.round,ctx?.role),
     citylife_photo: async (args): Promise<string | ToolOutcome> => {
       const plan = await engine.ensureTodayPlan();
       const snap = engine.getStateSnapshot();
@@ -355,7 +377,8 @@ export function bindCityLifeTools(engine: CityLifeEngine): ToolDef[] {
     },
   };
 
-  return CITY_LIFE_TOOL_DECLS.map((decl) => ({
+  const names = mountedToolNames(policy);
+  return names.map(name => CITY_LIFE_TOOL_DECLS.find(d => d.name === name)!).map((decl) => ({
     ...decl,
     handler: byName[decl.name],
   }));

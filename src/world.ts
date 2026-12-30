@@ -1,6 +1,7 @@
 /**
  * `CityLifeWorld` implementation for Cortico / Coopanion.
  */
+import { isAbsolute } from 'node:path';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Language } from 'cortico/core/language.ts';
@@ -10,6 +11,7 @@ import type { SharedPeer } from './shared_hub.ts';
 import { CityLifeEngine, type LifeBlock, type WeatherInfo } from './engine.ts';
 import type { CityPoi, OwnerSchedule, TransportMode } from './presets.ts';
 import type { Job, TravelTrip } from './career_travel.ts';
+import {probeLink} from './api_probe.ts';
 import { bindCityLifeTools } from './tools.ts';
 import { foldRelations } from './dedup.ts';
 
@@ -31,6 +33,7 @@ export class CityLifeWorld implements World {
   private comfyOnline: 'online' | 'offline' = 'offline';
   private mounted = false;
   private ticking = false;
+  private presenceTimer?:NodeJS.Timeout;
   private readonly nativeBridge = {
     getStateSnapshot: () => this.engine.getStateSnapshot(),
     observeOwnerFromText: (text:string) => this.engine.observeOwnerFromText(text),
@@ -41,7 +44,7 @@ export class CityLifeWorld implements World {
   }
 
   tools(): ToolDef[] {
-    return bindCityLifeTools(this.engine);
+    return bindCityLifeTools(this.engine,this.engine.toolPolicy());
   }
 
   envPromptVars(): Record<string, string> {
@@ -57,13 +60,14 @@ export class CityLifeWorld implements World {
     const sleep = snap.sleep_state as { is_sleeping?: boolean; label?: string; wake_at?: string } | undefined;
     const holiday = snap.statutory_holiday as { label?: string } | null | undefined;
     const sleepTag = sleep?.is_sleeping ? `【${sleep.label || '正在睡觉'}，预计 ${sleep.wake_at || '08:00'} 醒来】` : '';
+    const hint=this.engine.presenceStatus().hint;
     const holidayTag = holiday?.label ? `（今日 ${holiday.label} 法定放假，不用上班）` : '';
     return {
       'citylife.city': `${w.city}（称呼：${this.opts.cfg.characterName || '小伴'}）`,
       'citylife.weather': `${w.condition} ${w.temp_c}°C（${w.temp_min_c}~${w.temp_max_c}°C）`,
       'citylife.now_block': sleepTag + (cur
         ? `${cur.start_at.slice(11, 16)}~${cur.end_at.slice(11, 16)} @ ${cur.poi_name}：${cur.activity}`
-        : '在家休息发呆') + (typeof snap.lifeNote === 'string' && snap.lifeNote ? `；${snap.lifeNote}` : '')+this.engine.stickerHint(),
+        : '在家休息发呆') + (typeof snap.lifeNote === 'string' && snap.lifeNote ? `；${snap.lifeNote}` : '')+this.engine.stickerHint()+(hint?'\n'+hint:''),
       'citylife.next_block': nxt
         ? `${nxt.start_at.slice(11, 16)} @ ${nxt.poi_name}：${nxt.activity}`
         : '暂无后续安排',
@@ -85,6 +89,10 @@ export class CityLifeWorld implements World {
       return result && 'text' in result ? result.text : null;
     } : undefined);
     (globalThis as Record<symbol, unknown>)[CITY_LIFE_BRIDGE] = this.nativeBridge;
+    const sample=()=>void this.engine.tickPresence().catch(()=>{});
+    sample();
+    this.presenceTimer=setInterval(sample,30000);
+    this.presenceTimer.unref?.();
     void this.runBackground();
     this.timer = setInterval(() => { void this.runBackground(); }, 180_000);
     this.timer.unref?.();
@@ -94,7 +102,7 @@ export class CityLifeWorld implements World {
     if (!this.mounted || this.ticking) return;
     this.ticking = true;
     try {
-      await Promise.allSettled([this.engine.backgroundTick(), this.engine.refreshWeather(), this.probeComfy()]);
+      await Promise.allSettled([this.engine.realGame.maybeTriggerIdleAutoplay(), this.engine.backgroundTick(), this.engine.refreshWeather(), this.probeComfy()]);
     } finally {
       this.ticking = false;
     }
@@ -102,8 +110,10 @@ export class CityLifeWorld implements World {
 
   async stop(): Promise<void> {
     this.mounted = false;
+    clearInterval(this.presenceTimer);
     this.engine.setPhoneRunning(false);
     this.engine.setCognition();
+    await this.engine.stopSidecars();
     const globals = globalThis as Record<symbol, unknown>;
     if (globals[CITY_LIFE_BRIDGE] === this.nativeBridge) delete globals[CITY_LIFE_BRIDGE];
     if (this.timer) {
@@ -113,17 +123,8 @@ export class CityLifeWorld implements World {
   }
 
   private async probeComfy(): Promise<void> {
-    if (!this.opts.cfg.enableComfy) {
-      this.comfyOnline = 'offline';
-      return;
-    }
-    try {
-      const base = (this.opts.cfg.comfyUrl || 'http://127.0.0.1:8188').replace(/\/+$/, '');
-      const resp = await fetch(`${base}/system_stats`, { signal: AbortSignal.timeout(2000) });
-      this.comfyOnline = resp.ok ? 'online' : 'offline';
-    } catch {
-      this.comfyOnline = 'offline';
-    }
+    const cfg=this.engine.center.runtime();
+    this.comfyOnline=cfg.enableComfy&&(await probeLink(cfg.comfyUrl,'comfy')).ok?'online':'offline';
   }
 
   webUi(language: Language = 'zh'): WorldWebUiDecl {
@@ -143,8 +144,8 @@ export class CityLifeWorld implements World {
       },
       {
         label: 'ComfyUI',
-        state: !this.opts.cfg.enableComfy ? 'offline' : this.comfyOnline,
-        hint: !this.opts.cfg.enableComfy
+        state: !this.engine.center.runtime().enableComfy ? 'offline' : this.comfyOnline,
+        hint: !this.engine.center.runtime().enableComfy
           ? (isZh ? '已关闭（纯文字模式）' : 'Disabled')
           : this.comfyOnline === 'online'
             ? (isZh ? '已连接本地 ComfyUI' : 'Connected')
@@ -204,7 +205,15 @@ export class CityLifeWorld implements World {
       value?: unknown;
     };
     switch (method) {
+      case 'apiCenter': return this.engine.apiCenter(input);
       case 'panelExtras': return this.engine.panelExtras();
+      case 'idleCouse':case 'realGame':{
+        const app=this.engine[method];
+        if(!this.mounted||input.action!=='state'&&(input as any).owner!==app.owner)throw Error('伙伴已变化，请重新打开应用');
+        return app.action(input);
+      }
+      case 'presence':case 'openReader':case 'drawStudio':case 'creatorStudio':return this.engine.deviceAction(method,input);
+      case 'cityMedia':return this.engine.mediaAction(input);
       case 'stickers':return this.engine.stickers(input);
       case 'phoneStatus': return this.engine.phoneStatus();
       case 'phoneAction': return this.engine.phoneAction(String(input.action ?? ''), input.value);
@@ -316,6 +325,7 @@ export class CityLifeWorld implements World {
       case 'saveSettings': {
         const patch = (args[0] ?? {}) as Partial<CityLifeConfigSection> & { prepareImagesWithPlan?: boolean };
         const cfgPatch: Partial<CityLifeConfigSection> = {};
+        if (patch.toolMountMode==='slim'||patch.toolMountMode==='all') cfgPatch.toolMountMode=patch.toolMountMode;
         if (typeof patch.cityName === 'string' && patch.cityName.trim()) {
           cfgPatch.cityName = patch.cityName.trim().slice(0, 30);
           this.engine.setCityName(cfgPatch.cityName);
@@ -343,6 +353,11 @@ export class CityLifeWorld implements World {
           if (rawUrl && !/^[a-z]+:\/\//i.test(rawUrl)) rawUrl = `http://${rawUrl}`;
           if (rawUrl && !/^https?:\/\//i.test(rawUrl)) throw new Error('ComfyUI 地址必须以 http:// 或 https:// 开头');
           cfgPatch.comfyUrl = rawUrl || 'http://127.0.0.1:8188';
+        }
+        if(typeof patch.comfyRoot==='string'){
+          const folder=patch.comfyRoot.trim();
+          if(folder&&!isAbsolute(folder))throw Error('ComfyUI 根目录需为本机绝对路径');
+          cfgPatch.comfyRoot=folder;
         }
         if (typeof patch.checkpointName === 'string') cfgPatch.checkpointName = patch.checkpointName.trim();
         if (patch.imageBackend === 'comfy' || patch.imageBackend === 'cloud') cfgPatch.imageBackend = patch.imageBackend;
@@ -396,7 +411,10 @@ export class CityLifeWorld implements World {
           cfgPatch.emotionEngineUrl = url;
         }
         if (typeof patch.engineUrl === 'string') cfgPatch.engineUrl = patch.engineUrl.trim();
-        if (Object.keys(cfgPatch).length) this.opts.persist(cfgPatch);
+        if (Object.keys(cfgPatch).length) {
+          this.opts.persist(cfgPatch);
+          this.engine.center.release(cfgPatch);
+        }
         if (typeof patch.prepareImagesWithPlan === 'boolean') this.engine.setPrepareImagesWithPlan(patch.prepareImagesWithPlan);
         this.engine.syncSharedCity();
         await this.probeComfy();

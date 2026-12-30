@@ -17,11 +17,10 @@ export function cleanScene(raw:unknown){
     return scene.trim();
   }catch{return '';}
 }
-export async function describe(frame:Frame,origin:string,signal:AbortSignal,send=fetch,more:Frame[]=[]){
-  const cfg=endpoint();
+export async function describe(frame:Frame,origin:string,signal:AbortSignal,send=fetch,more:Frame[]=[],cfg:(ReturnType<typeof endpoint>&{key?:string})|undefined=endpoint()){
   if(!cfg||cfg.origin!==origin||signal.aborted||!/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(frame.image)||frame.image.length>200000)return '';
   const batch=[frame,...more.slice(0,7)].filter(f=>f.image.length<=200000&&/^data:image\/jpeg;base64,\/9j\/[A-Za-z0-9+/=]+$/.test(f.image));
-  const key=process.env.CITY_VIDEO_VISION_KEY;
+  const key='key' in cfg?cfg.key:process.env.CITY_VIDEO_VISION_KEY;
   try{
     const r=await send(cfg.url,{method:'POST',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(30000)]),
       headers:{'Content-Type':'application/json',...(key?{Authorization:'Bearer '+key}:{})},

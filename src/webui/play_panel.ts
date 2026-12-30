@@ -1,3 +1,4 @@
+import {askPage} from './device_ui.ts';
 import type { Input } from '../play.ts';
 import type { PlayStore } from '../play_store.ts';
 
@@ -235,8 +236,8 @@ export function mountPlay<S extends Snapshot, E extends Entry, T extends Session
         if (item.author_name) pick.append(hint(item.author_name + ' 原创'));
         const actions = row();
         if (!tavern) actions.append(button('导出 JSON', () => run('export_module_json',{ module_id:id },'已导出模组')));
-        if (source !== 'builtin') actions.append(button('删除', () => {
-          if (confirm('从共用架删除《' + item.name + '》？')) void run(tavern ? 'delete_card' : 'delete_module',
+        if (source !== 'builtin') actions.append(button('删除', async() => {
+          if (await askPage('从共用架删除《' + item.name + '》？')) void run(tavern ? 'delete_card' : 'delete_module',
             tavern ? { card_id:id } : { module_id:id }, '已删除');
         },'play-danger'));
         shelf.append(box('play-entry',pick,actions));

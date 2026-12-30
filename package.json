@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.4.0",
+  "version": "5.9.0",
   "author": "QAQ",
   "type": "module",
-  "description": "虚拟手机内置 17 分类表情包系统，支持多图与 ZIP 导入、B 站评论表情收藏和虚拟 QQ 斗图。让你的 AI 伙伴真正住进一座有天气、有工资、有朋友也有爱好的真实城市！支持按地址免截图自动导入真实地图，结合实时天气生成每日/明日动态剧本，含精准睡眠午休、节假日生日日程、周薪零工银行储蓄、21 套穿搭衣柜与 4 套预设桌宠形象。内置三台独立自定义壁纸的数字设备：① 虚拟手机：深色 QQ 风格同城私聊与小群、B 站/抖音观影手记、口袋小说与网页阅读、音乐外卖与 7 天市集；② 16:9 Mac 桌面电脑：迷你酒馆（本色/马甲/SillyTavern 角色卡导入与组局小票）、跑团桌 TRPG（COC/DND 真随机落账、短团与长线战役、AI/主人/桌宠轮值 KP）、单机打折商城、网游联机大厅、模拟证券、微专栏与旅行比价；③ 21:9 曲面客厅电视：保留好友放映室合看，新增共享电影片库（在线链接/本地视频直放/JSON 批量导入/桌宠自主观影），以及 Switch（¥2,199）/ PS5（¥3,599）/ Xbox Series X（¥3,899）三台原价无折扣主机与 24 款平台独占游戏，支持愿望单同步与桌宠攒钱后自主决定购买。支持本机 ComfyUI/云端双后端生图、四格漫画，并可与「情绪与记忆」插件官方联动！",
+  "description": "5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」与行内链接检测（零配置 / 单 Key / 专家三档预设，每组与每条服务旁一键检测连通与中文排错提示，密钥只写不回显）及 LLM 工具按开关瘦身（默认 5 项核心工具省 Token）。完整包含 5.7 三端联动与创作工坊：虚拟手机投屏与合租小窝联动、专注与游戏陪伴、表情包自由发、开放网页阅读与 Edge 最小权限扩展；Mac 灵感画室动态 ComfyUI LoRA、高级选项与云端生图；创作工坊多源起稿、伙伴自审、五种 AI 视频引擎、FFmpeg 本地合成与 B 站/抖音素材包导出（绝不自动发布）；与「情绪与记忆」1.7 全联动。保留 17 分类表情包、口袋书房、音乐同听、真实地图动态剧本、迷你酒馆、跑团桌 TRPG、21:9 曲面客厅电视与三主机 24 款独占游戏。",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -19,7 +19,9 @@
     "src/",
     "vendor/playwright-core/",
     "scripts/",
-    "tests/"
+    "tests/",
+    "media/",
+    "presets/"
   ],
   "engines": {
     "node": ">=22"
@@ -31,7 +33,7 @@
   "cortico": {
     "kind": "world",
     "api": 6,
-    "displayName": "真实城市生活 · 三端数字设备与主机影院",
+    "displayName": "真实城市生活 · 三端生活与创作工坊",
     "tags": [
       "companion",
       "game",
@@ -44,12 +46,12 @@
     ],
     "locales": {
       "zh": {
-        "displayName": "真实城市生活 · 三端数字设备与主机影院",
-        "description": "虚拟手机内置 17 分类表情包系统，支持多图与 ZIP 导入、B 站评论表情收藏和虚拟 QQ 斗图。让你的 AI 伙伴真正住进一座有天气、有工资、有朋友也有爱好的真实城市！支持按地址免截图自动导入真实地图，结合实时天气生成每日/明日动态剧本，含精准睡眠午休、节假日生日日程、周薪零工银行储蓄、21 套穿搭衣柜与 4 套预设桌宠形象。内置三台独立自定义壁纸的数字设备：① 虚拟手机：深色 QQ 风格同城私聊与小群、B 站/抖音观影手记、口袋小说与网页阅读、音乐外卖与 7 天市集；② 16:9 Mac 桌面电脑：迷你酒馆（本色/马甲/SillyTavern 角色卡导入与组局小票）、跑团桌 TRPG（COC/DND 真随机落账、短团与长线战役、AI/主人/桌宠轮值 KP）、单机打折商城、网游联机大厅、模拟证券、微专栏与旅行比价；③ 21:9 曲面客厅电视：保留好友放映室合看，新增共享电影片库（在线链接/本地视频直放/JSON 批量导入/桌宠自主观影），以及 Switch（¥2,199）/ PS5（¥3,599）/ Xbox Series X（¥3,899）三台原价无折扣主机与 24 款平台独占游戏，支持愿望单同步与桌宠攒钱后自主决定购买。支持本机 ComfyUI/云端双后端生图、四格漫画，并可与「情绪与记忆」插件官方联动！"
+        "displayName": "真实城市生活 · 三端生活与统一 API 中心",
+        "description": "5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」与行内链接检测（零配置 / 单 Key / 专家三档预设，每组与每条服务旁一键检测连通与中文排错提示，密钥只写不回显）及 LLM 工具按开关瘦身（默认 5 项核心工具省 Token）。完整包含 5.7 三端联动与创作工坊：虚拟手机投屏与合租小窝联动、专注与游戏陪伴、表情包自由发、开放网页阅读、RSS / Atom 订阅和 Edge 最小权限扩展；Mac 灵感画室动态 ComfyUI LoRA、高级选项与云端生图；创作工坊多源起稿、伙伴自审、五种 AI 视频引擎、FFmpeg 本地合成与 B 站/抖音素材包导出（绝不自动发布）；与「情绪与记忆」1.7 全联动。保留 17 分类表情包、口袋书房、音乐同听、真实地图动态剧本、迷你酒馆、跑团桌 TRPG、21:9 曲面客厅电视与三主机 24 款独占游戏。"
       },
       "en": {
-        "displayName": "Real City Life · Phone, Mac PC & Curved Console TV",
-        "description": "The virtual phone includes a 17-category sticker library with ZIP imports, Bilibili comment collecting and virtual QQ sharing. Give your AI companions a real living city with auto-imported maps, live weather schedules, sleep tracking, careers, savings, 21 outfits, 4 built-in pet sprites, and three customizable-wallpaper devices: (1) Virtual Phone with dark QQ chat, Bilibili/Douyin watch diary, novels, music, takeout & 7-day market; (2) 16:9 Mac Desktop featuring Mini Tavern roleplay (SillyTavern JSON/PNG import), TRPG Table (COC/DND oneshots & long campaigns), single-player store, co-op lobby & mock stocks; (3) 21:9 Curved Smart TV with friend watch-parties, shared movie library (URL/local video/JSON import + solo pet movie watching), plus full-price Switch (¥2,199), PS5 (¥3,599) & Xbox Series X (¥3,899) consoles with 24 exclusive games and autonomous wishlist purchasing. Supports local ComfyUI & cloud image rendering, 4-panel comics, and two-way sync with Emotion & Memory."
+        "displayName": "Real City Life · Three Devices & Unified API Center",
+        "description": "5.9.0 adds desktop lending, shared Buckshot Roulette sessions and a daily limit for automatic virtual QQ private messages. Retains a unified 5-group API Center (Zero-Config / Single-Key / Expert presets, write-only secrets, and inline per-group & per-link connectivity diagnostics) plus opt-in LLM tool slimming (5 core tools by default). Includes all 5.7 features: phone activity casting to the shared home, free-form sticker sharing, public web reading, RSS/Atom feeds and least-privilege Edge extension; Mac art studio with dynamic ComfyUI LoRA discovery & cloud rendering; Creator Studio with 5 pluggable video backends, local FFmpeg synthesis & Bilibili/Douyin export kits (never auto-posts); full Emotion & Memory 1.7 integration; plus 17-category stickers, pocket books, live music, Mini Tavern, TRPG Table, and 21:9 Curved Smart TV with Switch/PS5/Xbox consoles."
       }
     },
     "webUiClient": "dist/webui.js",
