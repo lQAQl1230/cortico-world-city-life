@@ -23,27 +23,55 @@ def validate_base(base):
     return base
 
 
-def find_exe():
-    override = os.getenv("CITY_BUCKSHOT_EXE")
-    if override:
-        return Path(override)
-    roots = [Path(os.getenv("ProgramFiles(x86)", "Program Files (x86)")) / "Steam"]
-    if os.name == "nt":
+_STEAM_EXE = Path("steamapps/common/Buckshot Roulette/Buckshot Roulette_windows/Buckshot Roulette.exe")
+FALLBACK_EXE = Path("E:/SteamLibrary") / _STEAM_EXE
+PUBLIC_FIELDS = (
+    "health_player", "health_dealer", "max_health", "live_count", "blank_count",
+    "known_shell", "dealer_items", "player_items", "has_adrenaline", "player_cuffed",
+    "barrel_sawed_off", "damage", "endless", "using_medicine", "allowed_actions",
+)
+_HEADER = struct.Struct("<4sIIIIIQ64xI")
+_ENTRY = struct.Struct("<QQ16sI")
+
+
+def _steam_root():
+    try:
         import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+            return Path(winreg.QueryValueEx(key, "SteamPath")[0])
+    except (ImportError, OSError, TypeError, ValueError):
+        return None
+
+
+def _steam_libraries():
+    for root in (_steam_root(), Path(os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Steam"):
+        if not root:
+            continue
+        yield root
         try:
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
-                roots.insert(0, Path(winreg.QueryValueEx(key, "SteamPath")[0]))
+            vdf = (root / "steamapps/libraryfolders.vdf").read_text(encoding="utf-8-sig", errors="replace")
         except OSError:
-            pass
-        for root in roots.copy():
-            try:
-                data = (root / "steamapps/libraryfolders.vdf").read_text(encoding="utf8")
-                roots.extend(Path(x.replace("\\\\", "\\")) for x in re.findall(r'"path"\s+"([^"]+)"', data))
-            except OSError:
-                pass
-        roots.extend(Path(c + ":/SteamLibrary") for c in "CDEFGHIJK")
-    paths = [p / "steamapps/common/Buckshot Roulette/Buckshot Roulette_windows/Buckshot Roulette.exe" for p in roots]
-    return next((p for p in paths if p.is_file()), paths[0])
+            continue
+        # Modern "path" fields and legacy numbered entries. Ignore numeric app sizes.
+        for value in re.findall(r'"(?:path|\d+)"\s*"([^"]+)"', vdf, re.I):
+            library = Path(value.replace("\\\\", "\\"))
+            if library.is_absolute():
+                yield library
+    for drive in "CDEFGHIJK":
+        yield Path(f"{drive}:/SteamLibrary")
+        yield Path(f"{drive}:/Program Files (x86)/Steam")
+
+
+def find_exe():
+    override = os.getenv("CITY_BUCKSHOT_EXE", "").strip().strip('"')
+    if override and Path(override).is_file():
+        return Path(override)
+    for library in _steam_libraries():
+        exe = library / _STEAM_EXE
+        if exe.is_file():
+            return exe
+    return FALLBACK_EXE
+_VERSION = (b"GDPC", 2, 4, 1, 1, 0)
 
 
 DEFAULT_EXE = find_exe()

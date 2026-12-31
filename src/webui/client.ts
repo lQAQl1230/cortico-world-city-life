@@ -603,6 +603,7 @@ const consolePanel: WebUiPanel = {
             <div id="ph-window">
             <section data-screen="songs shelf"><div id="cm-media"></div></section>
             <section data-screen="presence"><div class="dv-app" id="presence-app"></div></section>
+            <section data-screen="voice"><div class="dv-app" id="voice-app"></div></section>
             <section data-screen="openReader"><div class="dv-app" id="reader-app"></div></section>
             <section data-screen="stickers"><div id="sticker-app"></div></section>
             <section data-screen="settings"><nav id="ph-more"></nav>
@@ -2331,7 +2332,8 @@ const consolePanel: WebUiPanel = {
     });
     const showMedia=mountMedia(q('#cm-media'),args=>ctx.invoke('cityMedia',[args]),()=>shown?.owner||'');
     const showCast=mountPresence(q('#presence-app'),a=>ctx.invoke('presence',[a]),a=>ctx.invoke('idleCouse',[a]));
-    const showGame=mountRealGame(q('#realgame-app'),a=>ctx.invoke('realGame',[a]),ctx.signal);
+    const showVoice=mountVoice(q('#voice-app'),a=>ctx.invoke('voiceHub',[a]),ctx.signal);
+    const showGame=mountRealGame(q('#realgame-app'),a=>ctx.invoke('realGame',[a]),ctx.signal,a=>ctx.invoke('voiceHub',[a]));
     const showReader=mountOpenReader(q('#reader-app'),a=>ctx.invoke('openReader',[a]));
     const showCreator=mountCreator(q('#creator-app'),a=>ctx.invoke('creatorStudio',[a]),ctx.signal,a=>rpc('apiCenter',a));
     const showDraw=mountDraw(q('#draw-app'),a=>ctx.invoke('drawStudio',[a]),d=>{
@@ -2353,6 +2355,7 @@ const consolePanel: WebUiPanel = {
       songs:['音乐','M9 18V5l12-3v13M9 18a3 3 0 1 1-3-3h3M21 15a3 3 0 1 1-3-3h3'],
       shelf:['书房','M4 4h4v16H4zM10 4h4v16h-4zM16 5l4-1 3 15-4 1z'],
       presence:['投屏','M3 10V4h18v15h-7M3 14a6 6 0 0 1 6 6M3 10a10 10 0 0 1 10 10M3 18v2h2'],
+      voice:['语音','M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3ZM6 11a6 6 0 0 0 12 0M12 17v4M8 21h8'],
       openReader:['开放阅读','M2 12a10 10 0 1 0 20 0 10 10 0 1 0-20 0M2 12h20M12 2q-9 10 0 20M12 2q9 10 0 20'],
       creator:['创作','M3 7h18v13H3zM3 7V4l17-2 1 5M8 4l3 3m3-4 3 4M10 11l5 3-5 3z'],
       draw:['画室','M9 14 19 3q4-2 2 2L11 16M9 14q-5-1-5 4l-2 3q10 1 9-5Z'],
@@ -2392,6 +2395,7 @@ const consolePanel: WebUiPanel = {
       if(['career','economy'].includes(key)){tab(key);return;}
       shell.dataset.screen=key;void showMedia(key);
       if(key==='presence')void showCast();
+      void showVoice(key==='voice');
       if(key==='openReader')void showReader();
       if(key==='stickers')void refreshStickers();
       q('#ph-name').textContent=shown?shown.name+'的手机':'虚拟手机';
@@ -2415,7 +2419,7 @@ const consolePanel: WebUiPanel = {
       q<HTMLDetailsElement>('#pc-port').open=key==='port';
       q('#pc-bar').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.open===key)));
     }
-    makeMenu('#ph-apps',['video','read','saved','alerts','chat','notes','journal','stickers','songs','shelf','presence','openReader'],screen);
+    makeMenu('#ph-apps',['video','read','saved','alerts','chat','notes','journal','stickers','songs','shelf','presence','voice','openReader'],screen);
     makeMenu('#ph-more',['career','economy','tv','pc'],screen);
     makeMenu('#ph-dock',['home','video','read','settings'],screen);
     makeMenu('#pc-tiles',['career','economy','games','realgame','history','port','tv','tavern','trpg','draw','creator'],desktop);
@@ -3306,6 +3310,7 @@ const bundle: WebUiClientBundle = { panels: { console: consolePanel } };
 export default bundle;
 
 import {mountPresence} from './presence_panel.ts';
+import {mountVoice} from './voice_panel.ts';
 import {mountRealGame} from './real_game_panel.ts';
 import {mountOpenReader} from './open_reader_panel.ts';
 import {mountCreator} from './creator_panel.ts';

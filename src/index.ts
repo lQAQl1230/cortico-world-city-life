@@ -1,6 +1,7 @@
 /** Package entry: default export is the Cortico `WorldDefinition`. */
 import { CITY_LIFE } from './definition.ts';
 
+export {VoiceHub} from './voice_hub.ts';
 export {Album} from './stickers.ts';
 export default CITY_LIFE;
 export { CITY_LIFE };

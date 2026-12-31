@@ -18,15 +18,15 @@ export function python(args:string[],env:Record<string,string>={}){
   const exe=resolveMediaPython();
   if(!exe)throw Error('请设置 CITY_MEDIA_PYTHON');
   const clean:Record<string,string>={PYTHONUTF8:'1',PYTHONNOUSERSITE:'1',...env};
-  for(const key of ['SystemRoot','WINDIR','PATH','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramFiles(x86)','ProgramData','COMSPEC','SystemDrive']){
+  for(const key of ['CITYLIFE_DISABLE_REAL_INPUT','CITYLIFE_DISABLE_LOCAL_AUDIO','SystemRoot','WINDIR','PATH','TEMP','TMP','USERPROFILE','LOCALAPPDATA','APPDATA','ProgramFiles','ProgramFiles(x86)','ProgramData','COMSPEC','SystemDrive']){
     if(process.env[key])clean[key]=process.env[key]!;
   }
   return spawn(exe,['-B',...args],{cwd:media,windowsHide:true,env:clean,stdio:'pipe'});
 }
-export function runPython(args:string[],env:Record<string,string>={},input=''):Promise<any>{
+export function runPython(args:string[],env:Record<string,string>={},input='',timeout=20000):Promise<any>{
   return new Promise((resolve,reject)=>{
     const child=python(args,env);
-    const timer=setTimeout(()=>child.kill(),20000);
+    const timer=setTimeout(()=>child.kill(),timeout);
     let out='',err='';
     child.stdout.setEncoding('utf8').on('data',s=>out+=s);
     child.stderr.setEncoding('utf8').on('data',s=>err+=s);

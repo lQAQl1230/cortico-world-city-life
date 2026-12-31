@@ -24,6 +24,7 @@ import * as video from './video.ts';
 import * as phone from './phone.ts';
 import {CreatorStudio} from './creator_studio.ts';
 import {DrawStudio,workflow,renderLocal} from './draw_studio.ts';
+import {VoiceHub} from './voice_hub.ts';
 import {RealGame} from './real_game.ts';
 import {IdleCouse} from './idle_couse.ts';
 import {Presence} from './presence.ts';
@@ -889,7 +890,7 @@ export class CityLifeEngine {
       });
     }finally{if(reading)this.mediaLock=false}
   }
-  private devices=new Map<string,{idleCouse:IdleCouse,realGame:RealGame,presence:Presence,reader:OpenReader,draw:DrawStudio,creator:CreatorStudio}>();
+  private devices=new Map<string,{idleCouse:IdleCouse,realGame:RealGame,voiceHub:VoiceHub,presence:Presence,reader:OpenReader,draw:DrawStudio,creator:CreatorStudio}>();
   private apps(owner:string){
     let apps=this.devices.get(owner);
     if(!apps){
@@ -906,20 +907,22 @@ export class CityLifeEngine {
       const cognition=async(brief:string)=>active()?await this.cognitionFn?.(brief)??null:null;
       const idleCouse:IdleCouse=new IdleCouse(this.dataDir,owner,cognition,
         ()=>!active()||[...this.devices.values()].some(d=>d.realGame.isRunning()));
-      const realGame=new RealGame(this.dataDir,owner,cognition,
+      const voiceHub=new VoiceHub(this.dataDir,owner,cognition,()=>realGame,active);
+      const realGame:RealGame=new RealGame(this.dataDir,owner,cognition,
         (kind,summary)=>{if(active())this.recordMemory(kind,summary)},echo,
-        ()=>!active()||[...this.devices.values()].some(d=>d.idleCouse.isRunning()||d.realGame.owner!==owner&&d.realGame.isRunning()));
-      apps={idleCouse,realGame,presence:new Presence(this.dataDir,owner,echo),reader:new OpenReader(this.dataDir,owner,echo),draw:new DrawStudio(this.dataDir,owner,echo),creator:new CreatorStudio(this.dataDir,owner,echo)};
+        ()=>!active()||[...this.devices.values()].some(d=>d.idleCouse.isRunning()||d.realGame.owner!==owner&&d.realGame.isRunning()),voiceHub,()=>active()?this.center.visionRoute():undefined);
+      apps={idleCouse,realGame,voiceHub,presence:new Presence(this.dataDir,owner,echo),reader:new OpenReader(this.dataDir,owner,echo),draw:new DrawStudio(this.dataDir,owner,echo),creator:new CreatorStudio(this.dataDir,owner,echo)};
       this.devices.set(owner,apps);
     }
     return apps;
   }
   get idleCouse(){return this.apps(this.phoneContext(new Date()).p.owner).idleCouse}
+  get voiceHub(){return this.apps(this.phoneContext(new Date()).p.owner).voiceHub}
   get realGame(){return this.apps(this.phoneContext(new Date()).p.owner).realGame}
   async stopSidecars(){
     const pending=[];
     for(const app of this.devices.values()){
-      app.realGame.stop();
+      app.realGame.stop();app.voiceHub.stop();
       pending.push(app.idleCouse.stop());
     }
     this.devices.clear();

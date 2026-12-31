@@ -207,9 +207,10 @@ export class CityLifeWorld implements World {
     switch (method) {
       case 'apiCenter': return this.engine.apiCenter(input);
       case 'panelExtras': return this.engine.panelExtras();
-      case 'idleCouse':case 'realGame':{
-        const app=this.engine[method];
+      case 'voice':case 'voiceStt':case 'idleCouse':case 'realGame':case 'voiceHub':{
+        const app=this.engine[method==='voice'||method==='voiceStt'?'voiceHub':method];
         if(!this.mounted||input.action!=='state'&&(input as any).owner!==app.owner)throw Error('伙伴已变化，请重新打开应用');
+        if(method==='voiceStt')return this.engine.voiceHub.voiceStt(input);
         return app.action(input);
       }
       case 'presence':case 'openReader':case 'drawStudio':case 'creatorStudio':return this.engine.deviceAction(method,input);

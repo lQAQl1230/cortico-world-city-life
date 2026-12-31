@@ -63,18 +63,6 @@ def _notify_complete(complete_url: str, token: str, server_id: str, pet_id: str,
         pass
 
 
-_shutdown = threading.Event()
-_handback = None
-
-
-def _watch_parent():
-    # EOF also revokes the lease if the host disappears.
-    sys.stdin.buffer.readline()
-    _shutdown.set()
-    if _handback:
-        _handback("parent_revoke")
-
-
 def run_overlay_only(pet_id: str, cursor_style: str, cursor_rgb: tuple[int, int, int], cursor_size: int) -> int:
     init_per_monitor_dpi_v2()
     pet = PET_PROFILES[pet_id]
@@ -235,11 +223,6 @@ def run_sandbox_session(
         )
         threading.Thread(target=release_all_modifiers, daemon=True).start()
 
-    global _handback
-    _handback = _on_handback
-    if _shutdown.is_set():
-        hud.stop()
-        return 0
     guard = InputGuard(on_handback=_on_handback)
     guard.start()
     target = launch_target_window(target_kind)
@@ -333,7 +316,6 @@ def run_sandbox_session(
         time.sleep(4.8)
         return 0
     finally:
-        _handback = None
         guard.disarm()
         release_all_modifiers()
         guard.stop()
@@ -365,7 +347,7 @@ def run_idle_watcher(
     idle_threshold = max(60.0, float(idle_min) * 60.0)
     next_allowed = 0.0
     try:
-        while not _shutdown.is_set():
+        while True:
             now_mono = time.monotonic()
             hour = datetime.now().hour
             quiet = hour >= 23 or hour < 7
@@ -382,8 +364,7 @@ def run_idle_watcher(
                     session_token=session_token, server_id=server_id, auto_close=True,
                 )
                 next_allowed = time.monotonic() + cooldown_sec
-            _shutdown.wait(2.0)
-        return 0
+            time.sleep(2.0)
     except KeyboardInterrupt:
         return 0
 
@@ -409,8 +390,6 @@ def main() -> int:
     cursor_rgb = parse_hex_color(args.color)
     cursor_size = max(24, min(56, int(args.size)))
 
-    if os.environ.get("CITYLIFE_COUSE_MANAGED"):
-        threading.Thread(target=_watch_parent, daemon=True).start()
     if args.overlay_only:
         return run_overlay_only(args.pet, args.style, cursor_rgb, cursor_size)
     if args.watch:

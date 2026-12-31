@@ -1615,3 +1615,10 @@
 #creator-app .creator-link [data-status=error] { color:#ffaba9; }
 #creator-app .creator-link [data-status=warning] { color:#ffd173; }
 #creator-app .creator-link [data-status=ok] { color:#8ef5ba; }
+#realgame-app .rg-tabs { display:flex; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
+#realgame-app .kg-summary { background:#111d2d; border:1px solid #35506d; border-radius:12px; padding:10px 12px; margin:8px 0; }
+#realgame-app .kg-commands button { border-color:#655238; color:#ffcf87; background:#30291f; }
+#realgame-app .kg-tasks button { border-color:#3a5f66; color:#9de8ef; background:#1c2d33; }
+#realgame-app .kg-tasks button:hover { background:#243c44; color:#eef7ff; }
+#voice-app header { background:linear-gradient(118deg,#1a4d64,#3b3a72); }
+.dv-app .voice-input { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin:6px 0; }

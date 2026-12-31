@@ -1,11 +1,13 @@
-import {spawn} from 'node:child_process';
-import {join} from 'node:path';
+import {Kingdom,type VisionRoute} from './kingdom.ts';
+import type {VoiceHub} from './voice_hub.ts';
 import {DeviceStore,type Echo} from './device_store.ts';
 import {Loopback,python,runPython,think,type Think} from './local_sidecar.ts';
 
 const route='/api/v2/real-game/';
 const pets:Record<string,string>={gpt:'龙娘GPT',dafeiyu:'大飞鱼',hajimi:'哈基米',mang:'芒'};
 const defaults=()=>({
+  active_game:'buckshot_roulette' as 'buckshot_roulette'|'kingdom_two_crowns',
+  speech_mode:'normal' as 'normal'|'chatty',kingdom_seat:'bottom_hjk',autonomous:true,
   dealer_cid:'gpt',player_cid:'hajimi',match_mode:'human_vs_pet',takeover:true,
   bubble_enabled:true,voice_enabled:false,idle_autoplay:false,idle_minutes:10,
   idle_cooldown_minutes:90,idle_last_started_at:0,
@@ -15,6 +17,10 @@ type Settings=ReturnType<typeof defaults>;
 const table=['health_player','health_dealer','live_count','blank_count','max_health'];
 function configure(s:Settings,a:any){
   const next={...s};
+  if('speech_mode' in a){
+    if(!['normal','chatty'].includes(a.speech_mode))throw Error('未知解说模式');
+    next.speech_mode=a.speech_mode;
+  }
   for(const k of ['takeover','bubble_enabled','voice_enabled','idle_autoplay'] as const){
     if(k in a){
       if(typeof a[k]!=='boolean')throw Error('开关值无效');
@@ -53,7 +59,7 @@ export class RealGame {
   private busy=false;
   private stopped=false;
   private overlay?:ReturnType<typeof python>;
-  private voice?:ReturnType<typeof spawn>;
+  private kingdom:Kingdom;
   private match='';
   private active=false;
   private live:Record<string,any>={};
@@ -66,7 +72,11 @@ export class RealGame {
   private release=0;
   constructor(root:string,readonly owner:string,private cognition:Think,
     private addMemory:(category:'relation',summary:string)=>void,private echo:Echo,
-    private couseBusy=()=>false){
+    private couseBusy=()=>false,private hub?:Pick<VoiceHub,'speakForScene'>,vision:VisionRoute=()=>undefined){
+    this.kingdom=new Kingdom(cognition,vision,msg=>{
+      if(msg.speech)this.say(msg.speech,msg.role);
+      if(msg.summary){this.addMemory('relation',msg.summary);this.echo('game_companion')}
+    });
     this.store=new DeviceStore(root,owner,'real_game',defaults);
     const saved=this.store.read();
     this.s=defaults();
@@ -76,7 +86,7 @@ export class RealGame {
     if(this.stopped)throw Error('服务已停止');
     return await this.server.open()+route.slice(1);
   }
-  isRunning(){return this.busy||this.info.running||!!this.autoPid||this.active}
+  isRunning(){return this.kingdom.state.running||this.busy||this.info.running||!!this.autoPid||this.active}
   private seats(){
     const {dealer_cid,player_cid}=this.s;
     const match_mode=this.autoPid&&!this.closing?'pet_vs_pet':this.s.match_mode;
@@ -89,10 +99,15 @@ export class RealGame {
       auto_game_pid:this.autoPid,auto_close_pending:this.closing};
   }
   state(){
-    return structuredClone({...this.s,...this.bridge(),owner:this.owner,game:this.info,overlay_running:!!this.overlay,pets});
+    return structuredClone({...this.s,...this.bridge(),kingdom:{...this.kingdom.state,pet_seat:this.s.kingdom_seat},owner:this.owner,game:this.info,overlay_running:!!this.overlay,pets});
   }
   private async handle(path:string,a:any){
     if(this.stopped)return;
+    if(this.s.active_game==='kingdom_two_crowns'){
+      if(path===route+'state')return {...this.bridge(),takeover:false};
+      if(path===route+'buckshot/decide')return {mode:'original'};
+      return {ok:true};
+    }
     switch(path){
       case route+'state':return this.bridge();
       case route+'action':
@@ -116,17 +131,12 @@ export class RealGame {
     this.recent=[...this.recent.slice(-3),line];
     this.store.save(this.s);
   }
-  private say(speech:string){
+  private say(speech:string,role=this.s.dealer_cid){
     if(this.active)this.live.last={speech};
-    if(!speech||!this.s.voice_enabled||process.platform!=='win32')return;
-    this.voice?.kill();
-    // Pass dialogue only as stdin. No model or player text enters the command.
-    const child=this.voice=spawn(join(process.env.SystemRoot||'C:/Windows','System32/WindowsPowerShell/v1.0/powershell.exe'),
-      ['-NoProfile','-NonInteractive','-Command',
-        '[Console]::InputEncoding=[Text.Encoding]::UTF8; Add-Type -AssemblyName System.Speech; (New-Object System.Speech.Synthesis.SpeechSynthesizer).Speak([Console]::In.ReadToEnd())'],
-      {windowsHide:true,stdio:['pipe','ignore','ignore'],timeout:20000});
-    child.on('error',()=>{});child.stdin!.on('error',()=>{}).end(speech);
-    child.once('close',()=>{if(this.voice===child)this.voice=undefined});
+    if(speech&&this.s.voice_enabled)void this.hub?.speakForScene(role,speech,'real_game').catch(()=>{});
+  }
+  private commentary(){
+    return this.s.speech_mode==='chatty'||Math.random()<.5;
   }
   private async reply(name:string,task:string,fallback:string,decision=false){
     const context=this.active?JSON.stringify({牌桌:this.live,本局:this.recent}):'尚未开局，不猜测血量、弹数或弹种。';
@@ -157,7 +167,8 @@ export class RealGame {
     if(ticket!==this.generation||this.stopped)return pass;
     const action=actions.includes(r.action)?r.action:actions.includes(preferred)?preferred:actions[0];
     this.log((simulation?'模拟 · ':'')+name+' 选择 '+action+' · '+r.speech);
-    this.say(r.speech);
+    if(!this.commentary())r.speech='';
+    this.say(r.speech,player?seat.player_cid:seat.dealer_cid);
     return {...seat,mode:'pet',action,speech:this.s.bubble_enabled?r.speech:''};
   }
   private async event(a:any){
@@ -204,6 +215,7 @@ export class RealGame {
     const r=await this.reply(dealer,'你是庄家。刚发生的操作是 '+line+'。分清开枪方和受击方，回应这一刻。',
       kind==='player_item'?'嗯，这一步挺巧的。':a.shell==='blank'?'呼，刚才真让我捏了把汗。':'这一下有点险，咱们慢慢来。');
     if(ticket!==this.generation)return {ok:true};
+    if(!this.commentary())return {...seat,ok:true,speech:''};
     this.log(dealer+'回应 · '+r.speech);this.say(r.speech);
     return {...seat,ok:true,speech:this.s.bubble_enabled?r.speech:''};
   }
@@ -235,7 +247,7 @@ export class RealGame {
     this.watcher.unref();
   }
   private eligible(){
-    return !this.stopped&&this.s.idle_autoplay&&!this.couseBusy()&&!this.active&&!this.autoPid&&
+    return this.s.active_game==='buckshot_roulette'&&!this.stopped&&this.s.idle_autoplay&&!this.couseBusy()&&!this.active&&!this.autoPid&&
       Date.now()-this.s.idle_last_started_at>=this.s.idle_cooldown_minutes*60000;
   }
   async maybeTriggerIdleAutoplay(){
@@ -274,8 +286,49 @@ export class RealGame {
       return true;
     }finally{this.busy=false}
   }
+  private async kingdomAction(a:any){
+    const op=a.action.replace(/^kingdom_/,'');
+    if(!['state','probe','launch','start','stop','config','command','clear_chat','owner_chat'].includes(op))throw Error('未知王国操作');
+    if(op==='state'&&this.busy)return this.state();
+    if(this.busy&&op!=='stop')throw Error('游戏操作中');
+    const cfg=a.config??a;
+    let next=this.s;
+    if(op==='config'||op==='start'){
+      next=configure(this.s,cfg);
+      const seat=cfg.kingdom_seat??cfg.pet_seat??cfg.seat??next.kingdom_seat;
+      if(!['bottom_hjk','top_wasd','top_arrows'].includes(seat))throw Error('无效王国席位');
+      next.kingdom_seat=seat;
+      if('autonomous' in cfg){
+        if(typeof cfg.autonomous!=='boolean')throw Error('无效自主模式');
+        next.autonomous=cfg.autonomous;
+      }
+      if(this.kingdom.state.running&&(['kingdom_seat','dealer_cid','player_cid','match_mode'] as const).some(k=>next[k]!==this.s[k]))
+        throw Error('请先停止共玩再换席位');
+    }
+    if(['start','launch'].includes(op)&&(this.couseBusy()||this.isRunning()))throw Error('请先停止共玩并收回电脑');
+    const {kingdom_seat,autonomous,voice_enabled,speech_mode,dealer_cid,player_cid,match_mode}=next;
+    const config={kingdom_seat,autonomous,voice_enabled,speech_mode,dealer_cid,player_cid,match_mode,pets};
+    this.busy=true;
+    try{
+      if(op!=='config'||this.kingdom.state.running)
+        await this.kingdom.call(op,config,String(a.command??a.text??a.message??''),a.source==='voice'?'voice':'text');
+      if(next!==this.s){this.store.save(next);this.s=next}
+      return this.state();
+    }finally{this.busy=false}
+  }
   async action(a:any){
     if(this.stopped||a.owner&&a.owner!==this.owner)throw Error('伙伴已变化');
+    if(a.action==='select_game'){
+      const game=a.active_game??a.game??a.game_id;
+      if(!['buckshot_roulette','kingdom_two_crowns'].includes(game))throw Error('未知游戏');
+      if(game!==this.s.active_game){
+        if(this.isRunning())throw Error('请先停止当前游戏');
+        this.kingdom.close();this.overlay?.kill();this.reset();
+        this.s.active_game=game;this.store.save(this.s);
+      }
+      return this.state();
+    }
+    if(this.s.active_game==='kingdom_two_crowns')return this.kingdomAction(a);
     switch(a.action){
       case 'state':break;
       case 'detect':case 'install_mod':case 'uninstall_mod':case 'launch_game':case 'launch_auto_match':
@@ -287,7 +340,7 @@ export class RealGame {
         if(next.match_mode!==this.s.match_mode||next.takeover!==this.s.takeover||
           next.dealer_cid!==this.s.dealer_cid||next.player_cid!==this.s.player_cid||patch.takeover===false)this.generation++;
         this.s=next;this.store.save(next);
-        if(!next.voice_enabled)this.voice?.kill();
+
         break;
       }
       case 'clear_log':this.reset();this.s.log=[];this.store.save(this.s);break;
@@ -320,6 +373,6 @@ export class RealGame {
   stop(){
     this.stopped=true;this.release++;this.reset();this.cancelAuto();
     clearTimeout(this.watcher);this.server.close();this.overlay?.kill();this.overlay=undefined;
-    this.voice?.kill();
+    this.kingdom.close();
   }
 }

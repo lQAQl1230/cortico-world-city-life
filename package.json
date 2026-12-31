@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.9.0",
+  "version": "5.10.0",
   "author": "QAQ",
   "type": "module",
-  "description": "5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」与行内链接检测（零配置 / 单 Key / 专家三档预设，每组与每条服务旁一键检测连通与中文排错提示，密钥只写不回显）及 LLM 工具按开关瘦身（默认 5 项核心工具省 Token）。完整包含 5.7 三端联动与创作工坊：虚拟手机投屏与合租小窝联动、专注与游戏陪伴、表情包自由发、开放网页阅读与 Edge 最小权限扩展；Mac 灵感画室动态 ComfyUI LoRA、高级选项与云端生图；创作工坊多源起稿、伙伴自审、五种 AI 视频引擎、FFmpeg 本地合成与 B 站/抖音素材包导出（绝不自动发布）；与「情绪与记忆」1.7 全联动。保留 17 分类表情包、口袋书房、音乐同听、真实地图动态剧本、迷你酒馆、跑团桌 TRPG、21:9 曲面客厅电视与三主机 24 款独占游戏。",
+  "description": "城市生活 5.10.0 新增手机语音中心、按键对讲与语音识别。支持《王国：两位君主》双脑共玩、七种任务指令与《恶魔轮盘》解说频率设置。保留借电脑、统一 API 中心、虚拟 QQ、创作工坊与情绪记忆联动。",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -47,11 +47,11 @@
     "locales": {
       "zh": {
         "displayName": "真实城市生活 · 三端生活与统一 API 中心",
-        "description": "5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」与行内链接检测（零配置 / 单 Key / 专家三档预设，每组与每条服务旁一键检测连通与中文排错提示，密钥只写不回显）及 LLM 工具按开关瘦身（默认 5 项核心工具省 Token）。完整包含 5.7 三端联动与创作工坊：虚拟手机投屏与合租小窝联动、专注与游戏陪伴、表情包自由发、开放网页阅读、RSS / Atom 订阅和 Edge 最小权限扩展；Mac 灵感画室动态 ComfyUI LoRA、高级选项与云端生图；创作工坊多源起稿、伙伴自审、五种 AI 视频引擎、FFmpeg 本地合成与 B 站/抖音素材包导出（绝不自动发布）；与「情绪与记忆」1.7 全联动。保留 17 分类表情包、口袋书房、音乐同听、真实地图动态剧本、迷你酒馆、跑团桌 TRPG、21:9 曲面客厅电视与三主机 24 款独占游戏。"
+        "description": "城市生活 5.10.0 新增手机语音中心、按键对讲与语音识别。支持《王国：两位君主》双脑共玩、七种任务指令与《恶魔轮盘》解说频率设置。保留借电脑、统一 API 中心、虚拟 QQ、创作工坊与情绪记忆联动。"
       },
       "en": {
         "displayName": "Real City Life · Three Devices & Unified API Center",
-        "description": "5.9.0 adds desktop lending, shared Buckshot Roulette sessions and a daily limit for automatic virtual QQ private messages. Retains a unified 5-group API Center (Zero-Config / Single-Key / Expert presets, write-only secrets, and inline per-group & per-link connectivity diagnostics) plus opt-in LLM tool slimming (5 core tools by default). Includes all 5.7 features: phone activity casting to the shared home, free-form sticker sharing, public web reading, RSS/Atom feeds and least-privilege Edge extension; Mac art studio with dynamic ComfyUI LoRA discovery & cloud rendering; Creator Studio with 5 pluggable video backends, local FFmpeg synthesis & Bilibili/Douyin export kits (never auto-posts); full Emotion & Memory 1.7 integration; plus 17-category stickers, pocket books, live music, Mini Tavern, TRPG Table, and 21:9 Curved Smart TV with Switch/PS5/Xbox consoles."
+        "description": "City Life 5.10.0 adds a phone Voice Hub, push-to-talk and speech recognition, dual-brain co-op with seven tasks in Kingdom: Two Crowns, and adjustable Buckshot Roulette commentary. Includes desktop lending, API Center, virtual QQ, Creator Studio and Emotion & Memory integration."
       }
     },
     "webUiClient": "dist/webui.js",

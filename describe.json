@@ -1,6 +1,6 @@
 {
-  "version": "5.9.0",
-  "description": "城市生活 5.9.0 新增借电脑、同席真实游戏《恶魔轮盘》和虚拟 QQ 每日自动私聊上限设置。保留统一五组「API 中心」（零配置/单 Key/专家三档预设 + 行内链接检测与中文排错提示）及工具瘦身模式（默认核心 5 项省 Token）。完整包含虚拟手机投屏与合租小窝联动、表情包自由发、开放网页阅读与 Edge 最小权限扩展、Mac 灵感画室动态 ComfyUI LoRA 与云端生图、创作工坊五视频引擎与本地审片素材导出，以及情绪与记忆 1.7 全联动。",
+  "version": "5.10.0",
+  "description": "城市生活 5.10.0 新增手机语音中心、按键对讲与语音识别。支持《王国：两位君主》双脑共玩、七种任务指令与《恶魔轮盘》解说频率设置。保留借电脑、统一 API 中心、虚拟 QQ、创作工坊与情绪记忆联动。",
   "tools": [
     {
       "name": "city_life_send_sticker",
@@ -8,7 +8,13 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "mode": { "type": "string", "enum": ["free", "prob"] },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "free",
+              "prob"
+            ]
+          },
           "category": {
             "type": "string"
           },
