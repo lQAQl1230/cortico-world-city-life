@@ -332,11 +332,13 @@ export function planDay(req: PlanRequest): DailyPlan {
   const variantOffset = intBetween(random, 0, 2);
   for (let i = 0; i < chosen.length; i++) {
     const poi = chosen[i];
+    const nearby = i > 0 && gaps[i] <= 30;
     append(
       cursor + gaps[i],
-      home,
+      nearby ? { ...chosen[i - 1], is_indoor: true } : home,
       i === 0
         ? '出门前先在家做点手头的事，不急着赶时间。'
+        : nearby ? '从上一站顺路转场，在街角歇口气再逛下一处。'
         : '两趟出门之间回家歇歇，喝口水再走。',
       '松弛',
     );
@@ -372,13 +374,15 @@ export function planDay(req: PlanRequest): DailyPlan {
     }
   }
 
-  const weatherNote = weather.is_rain
+  let weatherNote = weather.is_rain
     ? count > 0 ? '今天下雨，外出都安排在室内。' : '今天下雨，没有合适的室内去处，就留在家里。'
     : count === 0
       ? '今天不下雨，但没有合适的外出安排，就留在家里。'
       : mild
         ? '今天不下雨，温度也合适，室内外都可以安排。'
         : '今天气温偏高或偏低，选地点时优先考虑室内。';
+  if (weather.temp_min_c <= 5 || weather.temp_max_c <= 8) weatherNote += '气温偏低，出门记得多穿件外套保暖。';
+  if (weather.temp_max_c >= 33) weatherNote += '天气较热，出门注意防晒补水。';
 
   return {
     date,
@@ -478,7 +482,7 @@ export function scheduleTravelBlocks(date: string, trip: TravelTrip, timezone = 
     const start = [times[index], atMinute(date, 0)].sort()[1];
     const end = [times[index + 1], atMinute(date, END_OF_DAY)].sort()[0];
     if (start >= end) return [];
-    return [{
+    const block: LifeBlock = {
       block_id: `travel-${trip.id}-${date}-${phase.id}`, block_kind: 'travel',
       trip_id: trip.id, start_at: start, end_at: end,
       poi_id: place.id, poi_name: place.name, is_indoor: !phase.visit,
@@ -487,7 +491,25 @@ export function scheduleTravelBlocks(date: string, trip: TravelTrip, timezone = 
       status: 'planned', is_highlight: phase.visit, mood: '期待',
       transport_mode: phase.visit ? '' : trip.mode,
       travel_minutes: 0, travel_cost: 0, activity_cost: 0,
-    }];
+    };
+    // Compare local wall times independently of the host timezone.
+    if (!phase.visit || Date.parse(start + 'Z') + 360 * 60000 > Date.parse(end + 'Z')) return [block];
+    const periods: [number, string, boolean, boolean][] = [
+      [510, '在当地住处睡个好觉，养足精神', true, false],
+      [750, '上午逛逛' + (place.attraction || place.name) + '，感受当地清晨气息', false, true],
+      [1080, '下午慢游' + place.name + '街头巷尾' + (place.souvenir ? '，顺便看看' + place.souvenir : ''), false, true],
+      [1350, '晚上尝尝' + place.name + '当地特色小吃、看看夜色', false, false],
+      [END_OF_DAY, '回到住处洗漱休息，整理今日旅行照片', true, false],
+    ];
+    let cursor = start;
+    return periods.flatMap(([until, activity, is_indoor, is_highlight]) => {
+      const boundary = atMinute(date, until);
+      const end_at = boundary < end ? boundary : end;
+      if (cursor >= end_at) return [];
+      const start_at = cursor;
+      cursor = end_at;
+      return [{ ...block, block_id: block.block_id + '-' + until, start_at, end_at, activity, is_indoor, is_highlight }];
+    });
   });
 }
 
@@ -547,7 +569,9 @@ export function plannerSelfCheck(): string[] {
   function check(label: string, req: PlanRequest, minTrips: number, maxTrips: number): LifeBlock[] {
     const plan = planDay(req);
     const at = (minute: number): string => atMinute(req.date, minute);
-    const trips = plan.blocks.filter((block) => block.poi_id !== home.poi_id);
+    // 同一地点连续的就近休息不算新一趟外出。
+    const trips = plan.blocks.filter((block, i) => block.poi_id !== home.poi_id &&
+      block.poi_id !== plan.blocks[i - 1]?.poi_id);
     const minutes = (timestamp: string): number =>
       Number(timestamp.slice(11, 13)) * 60 + Number(timestamp.slice(14, 16));
 

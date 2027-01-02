@@ -41,13 +41,16 @@ const result = await esbuild.build({
       build.onResolve({ filter: /^\.\/assets\/[\w-]+\.png$/, namespace: 'city-life-webui' }, ({ path }) => ({
         path: path.slice(2), namespace: 'city-life-webui',
       }));
+      build.onResolve({ filter: /^\.\/home\/[\w.-]+\.js$/, namespace: 'city-life-webui' }, ({ path }) => ({
+        path: path.slice(2), namespace: 'city-life-webui',
+      }));
       build.onLoad({ filter: /\.png$/, namespace: 'city-life-webui' }, ({ path }) => ({
         contents: readFileSync(join(root, 'src', 'webui', path)),
         loader: 'dataurl',
       }));
       build.onLoad({ filter: /./, namespace: 'city-life-webui' }, ({ path }) => ({
         contents: readFileSync(join(root, 'src', 'webui', path), 'utf8'),
-        loader: path.endsWith('.css') ? 'css' : 'ts',
+        loader: path.endsWith('.css') ? 'css' : path.endsWith('.js') ? 'js' : 'ts',
       }));
     },
   }],

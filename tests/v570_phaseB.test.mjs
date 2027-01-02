@@ -241,7 +241,7 @@ test('视频任务 · ComfyUI 本地首帧、工作流节点与输出回读',asy
 test('5.7.0 · 三端预览、工坊入口与全界面无原生弹窗',()=>{
   const read=path=>readFileSync(new URL('../'+path,import.meta.url),'utf8');
   const pkg=JSON.parse(read('package.json'));
-  assert.equal(pkg.version,'5.10.0');assert.equal(JSON.parse(read('describe.json')).version,pkg.version);
+  assert.equal(pkg.version,'5.11.0');assert.equal(JSON.parse(read('describe.json')).version,pkg.version);
   assert.equal(pkg.cortico.screenshots.length,3);
   for(const path of pkg.cortico.screenshots)assert.ok(readFileSync(new URL('../'+path,import.meta.url)).length);
   const ui=readdirSync(new URL('../src/webui/',import.meta.url)).filter(f=>f.endsWith('.ts')).map(f=>'src/webui/'+f);

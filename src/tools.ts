@@ -2,9 +2,15 @@
  * Cortico Tool declarations and runtime bindings for `worlds.city-life`.
  */
 import type { ToolDef, ToolOutcome } from 'cortico/core/types.ts';
-import type { CityLifeEngine, DailyPlan, LifeBlock, WeatherInfo } from './engine.ts';
+import type { CityLifeEngine, GiftItem, DailyPlan, LifeBlock, WeatherInfo } from './engine.ts';
 import type { SharedPeer } from './shared_hub.ts';
+import { tripStatus, type TravelTrip } from './career_travel.ts';
 import { clean } from './play.ts';
+
+function giftLabel(g: GiftItem) {
+  const days = Math.floor((Date.now() - Date.parse(g.bought_at ?? '')) / 86400000);
+  return days >= 1 ? `${g.name}（已放 ${days} 天，记得找机会送出）` : g.name;
+}
 
 function careerToolHandler(handler: ToolDef['handler']): ToolDef['handler'] {
   return async (args, ctx) => {
@@ -30,7 +36,7 @@ export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'citylife_status',
     tags: ['read', 'snapshot'],
-    description: 'Read current city weather, active schedule, next plan, wallet balance, and local companions.',
+    description: 'Read current city weather, active schedule, next plan, wallet, career, weekly wages, dreams, wishes, pending gifts, loans and local companions.',
     parameters: {
       type: 'object',
       properties: {
@@ -230,7 +236,10 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
       ? await engine.runTavernAction(author ? 'author_pet_card' : 'create_invite',data)
       : await engine.runTrpgAction(author ? 'author_pet_module' : 'create_invite',data);
     const { card_id,module_id,invite_id } = res.result as Record<string,unknown>;
-    return JSON.stringify({ ok:true, card_id,module_id,invite_id });
+    const where = author ? undefined : app === 'trpg'
+      ? '主人可在面板「虚拟电脑 → 跑团桌」查看并接受邀请'
+      : '主人可在面板「虚拟电脑 → 迷你酒馆」查看并接受邀请';
+    return JSON.stringify({ ok:true, card_id,module_id,invite_id,where });
   });
   const byName: Record<string, ToolDef['handler']> = {
     city_life_tavern_author: tableTool('tavern',true),
@@ -260,7 +269,10 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
       switch (args.action) {
         case 'borrow': return JSON.stringify(await engine.borrowBank(Number(args.amount)));
         case 'repay': return JSON.stringify(await engine.repayBank(Number(args.amount)));
-        case 'summary': return JSON.stringify(engine.bankSummary());
+        case 'summary': {
+          const bank = engine.bankSummary();
+          return JSON.stringify({ ...bank, due_local: bank.dueAt ? engine.formatLocal(bank.dueAt) : undefined });
+        }
         default: throw new Error('未知银行操作');
       }
     }),
@@ -273,7 +285,17 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
           visitDays: args.visit_days === undefined ? undefined : Number(args.visit_days),
           departureAt: typeof args.departure_at === 'string' ? args.departure_at : undefined,
         }));
-        case 'summary': return JSON.stringify(engine.getStateSnapshot().travelTrips);
+        case 'summary': {
+          const trips = engine.getStateSnapshot().travelTrips as TravelTrip[];
+          const now = new Date();
+          const active = trips.filter(t => tripStatus(t, now) !== 'completed');
+          const selected = active.length ? active : [...trips].sort((a,b) => b.completedAt.localeCompare(a.completedAt)).slice(0,1);
+          return JSON.stringify(selected.map(t => ({
+            ...t, status: tripStatus(t, now),
+            departure_local: engine.formatLocal(t.departureAt), arrival_local: engine.formatLocal(t.arrivalAt),
+            return_local: engine.formatLocal(t.returnAt), estimated_end_local: engine.formatLocal(t.completedAt),
+          })));
+        }
         default: throw new Error('未知旅行操作');
       }
     }),
@@ -283,13 +305,34 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
       const w = snap.weather as WeatherInfo;
       const cur = snap.active_block as LifeBlock | null;
       const nxt = snap.next_block as LifeBlock | null;
-      const wallet = snap.wallet as { balance: number; gifts: Array<{ name: string; delivered: boolean }> };
+      const wallet = snap.wallet as { balance: number; gifts: GiftItem[] };
       const lines = [
         `城市：${w.city} | 天气：${w.condition} ${w.temp_c}°C（${w.temp_min_c}~${w.temp_max_c}°C）`,
         cur ? `当前日程：${cur.start_at.slice(11, 16)}~${cur.end_at.slice(11, 16)} [${cur.poi_name}] ${cur.activity}（${cur.mood}）` : '当前暂无进行中日程',
         nxt ? `下一站：${nxt.start_at.slice(11, 16)} [${nxt.poi_name}] ${nxt.activity}` : '今日后续暂无新日程',
-        `钱包余额：¥${wallet.balance.toFixed(2)} | 未送出礼物：${wallet.gifts.filter((g) => !g.delivered).map((g) => g.name).join('、') || '无'}`,
+        `钱包余额：¥${wallet.balance.toFixed(2)} | 未送出礼物：${wallet.gifts.filter((g) => !g.delivered).map(giftLabel).join('、') || '无'}`,
       ];
+      const career = engine.getCareerState();
+      const bank = engine.bankSummary();
+      const daily = snap.dailyLife as {
+        funds: {name:string; saved:number; price:number}[];
+        wish_goals: {title:string; progress:number; target_amount:number; status:string}[];
+      };
+      const goals = [
+        ...daily.funds.filter(g => g.price).map(g => `${g.name} ${g.saved}/${g.price}`),
+        ...daily.wish_goals.filter(g => g.status === 'active').map(g => `${g.title} ${g.progress}/${g.target_amount}`),
+      ];
+      lines.push(
+        `长期事项｜职业：${career.job.name} | 本周待结周薪 ¥${career.pendingWeeklyWage}（周日 20:00 自动结算）`,
+        `梦想：${career.dream.name} 第 ${career.dreamTier} 档，已练习 ${career.effort} 小时`,
+        `愿望进度：${goals.join('、') || '暂无'} | 本周可推进：${bank.debt ? '优先还贷，' : ''}按时上班攒周薪或接兼职`,
+      );
+      if (bank.debt > 0) {
+        const days = Math.max(1, Math.ceil((Date.now() - Date.parse(bank.dueAt)) / 86400000));
+        lines.push(`银行贷款：¥${bank.debt}，到期 ${engine.formatLocal(bank.dueAt)}` +
+          (bank.overdue ? `【已逾期 ${days} 天，请尽快还款】` : ''));
+      }
+      lines.push('状态分工：作息睡眠与饱腹由城市生活维护，情绪与精力由情绪记忆维护（通过生活事件联动）');
       if (args.include_tomorrow && snap.tomorrow_plan) {
         const tm = snap.tomorrow_plan as DailyPlan;
         lines.push(`明日剧本（${tm.date}）：${tm.blocks.map((b) => `${b.start_at.slice(11, 16)} ${b.poi_name}`).join(' → ')}`);
@@ -297,7 +340,9 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
       const peers = (snap.sharedPeers as SharedPeer[]).map((peer) => ({
         id: peer.instanceId, name: peer.characterName, location: peer.currentPoi.name, activity: peer.currentActivity, online: peer.online,
       }));
-      lines.push(`shared_peers: ${JSON.stringify(peers)}`);
+      lines.push((snap.settings as {enableSharedCity:boolean}).enableSharedCity === false
+        ? '同城伙伴：未启用（可在插件设置开启「本机多开同城联动」）'
+        : `shared_peers: ${JSON.stringify(peers)}`);
       return lines.join('\n');
     },
 
@@ -325,7 +370,7 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
 
     citylife_wallet: async (args) => {
       const snap = engine.getStateSnapshot();
-      const wallet = snap.wallet as { balance: number; daily_allowance: number; gifts: Array<{ gift_id: string; name: string; delivered: boolean }> };
+      const wallet = snap.wallet as { balance: number; daily_allowance: number; gifts: GiftItem[] };
       const action = String(args.action ?? 'summary');
       if (action === 'buy_gift') {
         const item = engine.buyGift(String(args.poi_id ?? ''), String(args.gift_name ?? '城市小礼物'), Number(args.price ?? 25));
@@ -338,7 +383,7 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
         const delivered = engine.deliverGift(gid);
         return `已标记礼物「${delivered.name}」送出。`;
       }
-      const pending = wallet.gifts.filter((g) => !g.delivered).map((g) => `${g.name}(${g.gift_id})`);
+      const pending = wallet.gifts.filter((g) => !g.delivered).map((g) => `${giftLabel(g)}(${g.gift_id})`);
       return `余额 ¥${wallet.balance.toFixed(2)}（每日零花钱 ¥${wallet.daily_allowance.toFixed(2)}），待送礼物：${pending.join('、') || '无'}`;
     },
 

@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.10.0",
+  "version": "5.11.0",
   "author": "QAQ",
   "type": "module",
-  "description": "城市生活 5.10.0 新增手机语音中心、按键对讲与语音识别。支持《王国：两位君主》双脑共玩、七种任务指令与《恶魔轮盘》解说频率设置。保留借电脑、统一 API 中心、虚拟 QQ、创作工坊与情绪记忆联动。",
+  "description": "城市生活 5.11.0 新增三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场，支持跨应用返回原视角，保留 2D 卡片。",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -47,11 +47,11 @@
     "locales": {
       "zh": {
         "displayName": "真实城市生活 · 三端生活与统一 API 中心",
-        "description": "城市生活 5.10.0 新增手机语音中心、按键对讲与语音识别。支持《王国：两位君主》双脑共玩、七种任务指令与《恶魔轮盘》解说频率设置。保留借电脑、统一 API 中心、虚拟 QQ、创作工坊与情绪记忆联动。"
+        "description": "城市生活 5.11.0 新增三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场，支持跨应用返回原视角，保留 2D 卡片。"
       },
       "en": {
         "displayName": "Real City Life · Three Devices & Unified API Center",
-        "description": "City Life 5.10.0 adds a phone Voice Hub, push-to-talk and speech recognition, dual-brain co-op with seven tasks in Kingdom: Two Crowns, and adjustable Buckshot Roulette commentary. Includes desktop lending, API Center, virtual QQ, Creator Studio and Emotion & Memory integration."
+        "description": "City Life 5.11.0 adds a three-floor 3D home, three themes, shared activities, ensemble scenes and one-click return to your view. The 2D cards remain available."
       }
     },
     "webUiClient": "dist/webui.js",

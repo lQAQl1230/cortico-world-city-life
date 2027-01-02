@@ -20,7 +20,7 @@ function setup(t){
 test('5.10.0 manifest parity and DOM-only panels',()=>{
   const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
   const pkg=JSON.parse(read('package.json')),desc=JSON.parse(read('describe.json'));
-  assert.equal(pkg.version,'5.10.0');
+  assert.equal(pkg.version,'5.11.0');
   assert.equal(desc.version,pkg.version);
   assert.equal(desc.description,pkg.description);
   for(const panel of ['voice','real_game'])assert.doesNotMatch(read('src/webui/'+panel+'_panel.ts'),/innerHTML|\b(alert|confirm|prompt)\s*\(/);

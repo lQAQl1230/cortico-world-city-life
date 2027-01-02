@@ -117,6 +117,7 @@ export interface GiftItem {
   delivered: boolean;
   price: number;
   bought_poi_id: string;
+  bought_at?: string;
 }
 
 export interface WalletTx {
@@ -157,6 +158,13 @@ interface AutonomousAction {
 
 import { GOODS, assets } from './living.ts';
 import { newHome, observeOwnerFromText, syncHome, vehicles, doors, setPlace, addPhoto, photo, type Place, type Home } from './places_home.ts';
+import { HOME_THEMES, available, buildLocalTheater, cornerToZone, endHomeSession, pruneExpiredSession,
+  chatHistory, derivePoseHint, type AwayDetail, startHomeSession, zoneActivities, zoneToCorner, type HomeMember } from './places_home.ts';
+type HomeInput=Partial<Place> & {
+  history?:unknown;
+  data?:string; price?:number; file?:string; theme?:string; session_type?:string; sessionType?:string;
+  participants?:string[]; session_id?:string; zone_id?:string; character_id?:string; cid?:string; target?:string; text?:string;
+};
 import { foldRelations } from './dedup.ts';
 import {
   spendableBalance,
@@ -513,6 +521,7 @@ export class CityLifeEngine {
       museum_guide:'整理展览手记',bookseller:'制作手绘书签'};
     for (const [kind,text] of syncHome(h,cfg.characterName,present,others,clock,now.getTime(),
       tasks[careerState.jobId] || '整理旅行相册', Math.random, sleepSt.is_sleeping)) this.once(kind,text);
+    h.zone=cornerToZone(h.corner,this.sharedHub.instanceId);
     if (before!==JSON.stringify(h)) this.save();
   }
 
@@ -522,12 +531,198 @@ export class CityLifeEngine {
     return status;
   }
 
-  homeAction(action:string,input:Partial<Place> & {data?:string; price?:number; file?:string}) {
+  private homeMusic?:{owner:string; title:string; until:number};
+
+  private homeMember(now:Date,c:LifeCtx):HomeMember {
+    const h=this.state.home;
+    const sleeping=this.getSleepState(now).is_sleeping || h.door==='sleeping';
+    const door_state=sleeping?'sleeping':h.door;
+    const trip=this.state.travelTrips.find(t=>['visiting','returning','traveling'].includes(tripStatus(t,now)));
+    const is_home=c.home && !trip;
+    const resting=sleeping||door_state==='dnd';
+    const zone_id=resting?'bedroom:'+c.id:cornerToZone(h.corner,c.id);
+    const member:HomeMember={name:c.name||'小伴',is_home,door_state,busy:c.busy,zone_id,
+      activity:sleeping?'睡觉':resting?'安静休息':
+        zoneActivities[zone_id as keyof typeof zoneActivities]??(h.task||'整理房间'),
+      ongoing_task:h.task,ongoing_progress:h.progress};
+    if (!is_home) {
+      const blocks=(this.state.plansByDate[c.day]?.blocks??[]).filter(b=>b.status!=='cancelled');
+      const stamp=c.day+'T'+hhmmInTz(now,this.timezone)+':00';
+      const active=blocks.find(b=>b.start_at<=stamp && stamp<b.end_at);
+      const road=streets.route(blocks,this.state.cityMap,c);
+      const homeId=this.state.cityMap.home_poi_id;
+      const returning=trip?tripStatus(trip,now)==='returning':
+        !!road && blocks.some(b=>b.block_id===road.id && b.poi_id===homeId);
+      const nextHome=blocks.find(b=>b.poi_id===homeId && b.start_at>stamp);
+      let eta_min:number|null=null;
+      if (trip) eta_min=Math.ceil((Date.parse(trip.completedAt)-now.getTime())/60000);
+      else if (returning && road) eta_min=road.remaining;
+      else if (nextHome) {
+        const untilStart=(Date.parse(nextHome.start_at+'Z')-Date.parse(stamp+'Z'))/60000;
+        eta_min=untilStart+(nextHome.travel_minutes||0);
+      }
+      const place=trip?.destination.name || (road?'途中':active?.poi_name || h.lastPlace || '外出');
+      if (!resting) member.activity=road?.text || active?.activity || (returning?'返程途中':'外出');
+      member.away_detail={place,activity:member.activity,status_label:returning?'返程途中':'在外',eta_min,
+        eta_clock:eta_min===null?'':hhmmInTz(new Date(+now+eta_min*60000),this.timezone)};
+    }
+    return member;
+  }
+
+  private dollhouse(action:string,input:HomeInput) {
+    const h=this.state.home, date=new Date(), now=date.getTime();
+    const {c,p}=this.phoneContext(date), cid=c.id;
+    const members:Record<string,HomeMember>=Object.create(null);
+    members[cid]=this.homeMember(date,c);
+    const away_places:Record<string,string>=Object.create(null);
+    const away_details:Record<string,AwayDetail>=Object.create(null);
+    const life=this.state.living??{}, daily=lifeView(life,c);
+    const companion_vitals:Record<string,unknown>=Object.create(null);
+    companion_vitals[cid]={fullness:daily.fullness,energy:daily.energy??null,mood:c.mood,health:daily.health};
+    for (const peer of this.sharedPeers) {
+      const id=peer.instanceId;
+      if (!id||id===cid||id==='owner'||peer.cityName!==c.city) continue;
+      const shared=(peer as SharedPeer & {homeMember?:HomeMember}).homeMember;
+      const is_home=peer.online && (shared?.is_home??(peer.currentPoi.category==='home'));
+      const door_state=shared?.door_state??(/睡觉|睡眠/.test(peer.currentActivity)?'sleeping':'open');
+      members[id]={name:peer.characterName,is_home,door_state,
+        zone_id:shared?.zone_id??(door_state==='sleeping'?'bedroom:'+id:'living_room'),
+        busy:shared?.busy??['work','part_time','travel'].includes(peer.activeBlock?.block_kind??''),
+        activity:shared?.activity??peer.currentActivity,ongoing_task:shared?.ongoing_task??'',
+        ongoing_progress:shared?.ongoing_progress??0};
+      companion_vitals[id]={mood:peer.mood};
+      if (!is_home) {
+        const detail=peer.online?shared?.away_detail:undefined;
+        const place=peer.online?detail?.place||peer.currentPoi.name:'离线';
+        const age=Math.max(0,Math.floor((now-Date.parse(peer.updatedAt))/60000));
+        const eta=detail?.eta_min;
+        members[id].away_detail={place,activity:members[id].activity,
+          status_label:peer.online?detail?.status_label||'在外':'离线',
+          eta_min:eta==null||age>eta?null:eta-age,eta_clock:detail?.eta_clock??''};
+      }
+    }
+    const self=members[cid];
+    const target=input.character_id??input.cid??cid;
+    const text=typeof input.text==='string'?input.text.trim():'';
+    const before=JSON.stringify(h);
+    if (action==='sessionStart') {
+      startHomeSession(h,{sessionType:input.session_type??input.sessionType??'',participants:input.participants,members,now});
+    } else if (action==='sessionEnd') {
+      endHomeSession(h,input.session_id??'',now);
+    } else if (action==='inviteZone') {
+      const zone=input.zone_id;
+      if (!zone||!Object.hasOwn(zoneActivities,zone)) throw Error('无效区位');
+      if (target!==cid||!available(self)) throw Error('当前伙伴外出、忙碌或正在休息');
+      h.zone=self.zone_id=zone;
+      h.corner=zoneToCorner(zone);
+      h.inviteUntil=now+900000;
+      self.activity=zoneActivities[zone as keyof typeof zoneActivities];
+    } else if (action==='guestbook') {
+      if (!text||[...text].length>200) throw Error('便签需 1–200 字');
+      const to=input.target??input.character_id??'all';
+      const id=Object.keys(members).find(id=>(to==='all'||id===to)&&available(members[id]));
+      const reply=id?{character_id:id,name:members[id].name,text:'便签收到了，回家记得歇一歇，给你留了热茶。',created_at:now}:null;
+      h.guestbook=[...(h.guestbook??[]),{id:randomUUID(),author:'owner',target:to,text,created_at:now,reply}].slice(-50);
+    } else if (action==='quickChat'&&(!text||[...text].length>240||!members[target])) {
+      throw Error('请选择伙伴并输入 1–240 字');
+    }
+    pruneExpiredSession(h,now);
+    const session=h.activeSession??null;
+    for (const [id,m] of Object.entries(members)) {
+      const together=session?.participants.includes(id) && available(m);
+      if (session && together) Object.assign(m,{zone_id:session.zone_id,activity:session.pet_activity,in_session:true});
+      if (m.away_detail) {
+        away_details[id]=m.away_detail;
+        away_places[id]=m.away_detail.place;
+      }
+      m.state_source=['sleeping','dnd'].includes(m.door_state)?'forced_rest':
+        !m.is_home?'away':together?'co_presence':'routine';
+      m.state_updated_at=date.toISOString();
+      m.pose_hint=derivePoseHint(m,id===cid?daily:{},together?session?.session_type:undefined);
+    }
+    const live=this.apps(p.owner), presence=live.presence.view(c.day);
+    const manual=now-h.ownerAt<21600000?h.owner:'';
+    const signal=presence.label && !['music','video','media'].includes(presence.session?.category??'');
+    const presence_source=session?'session':manual?'manual':signal?'presence':'default';
+    const activity=manual||(signal?presence.label:'')||'在家';
+    const home=!/外出|出门|不在家|离家|上班/.test(activity);
+    const owner={is_home:home,activity,source:presence_source,presence_source,
+      presence_live:{active:!!signal,category:presence.enabled?presence.session?.category:'',label:presence.label}};
+    const homecoming=home&&h.lastOwnerHome===false;
+    h.lastOwnerHome=home;
+    if (h.theater && (h.theater.expires_at<=now||h.theater.actors.some(id=>!available(members[id])))) h.theater=null;
+    if (action==='sessionStart'&&session) {
+      const cast=Object.fromEntries(session.participants.map(id=>[id,members[id]]));
+      buildLocalTheater(h,{members:cast,force:true,now});
+    } else if (homecoming||action==='theaterTrigger'||(!h.theater&&action==='homeHub')) {
+      buildLocalTheater(h,{members,ownerHomecoming:homecoming,force:action==='theaterTrigger',now});
+    }
+    if (before!==JSON.stringify(h)) this.save();
+    if (action==='quickChat') {
+      const {activity,zone_id}=members[target];
+      const history=chatHistory(input.history);
+      const followUp=/^(然后呢|接着说|继续|刚才|还记得|那怎么办)/.test(text);
+      const reply=!available(members[target])?'我现在不方便，晚点再聊吧。':
+        /累|难过|伤心/.test(text)?'辛苦啦，靠过来歇一会儿吧。':
+        followUp && history.length?'你刚才说「'+history[history.length-1].owner+'」，我在听，接着聊吧。':'听见啦，我正在'+activity+'，慢慢说吧。';
+      return {ok:true,character_id:target,reply,zone_id,activity};
+    }
+    const owner_actor={presence_source,visible:home,in_session:!!session&&home,zone_id:session?.zone_id??(/睡|电脑|代码|游戏/.test(activity)?'bedroom:owner':'living_room'),
+      pose:session?.owner_pose??(/睡/.test(activity)?'sleep':/电脑|代码|游戏/.test(activity)?'computer':'idle'),
+      activity:session?.pet_activity??activity};
+    const entries=Object.entries(members);
+    const room=(zone_id:string)=>({zone_id,items:[] as {name:string}[],
+      members:entries.filter(([,m])=>m.is_home&&m.zone_id===zone_id).map(([character_id,m])=>({character_id,...m}))});
+    const public_zones=Object.fromEntries(Object.keys(zoneActivities).map(id=>[id,room(id)]));
+    const bedrooms=Object.fromEntries(entries.map(([id,m])=>{
+      const zone='bedroom:'+id;
+      return [zone,{...room(zone),door_state:m.door_state,items:id===cid?h.items.map(name=>({name})):[]}];
+    }));
+    const store=this.playStore(date);
+    const campaign=store.trpgSnapshot().sessions.find(s=>s.status==='active'&&!s.paused);
+    const tavern=campaign?undefined:store.tavernSnapshot().sessions.find(s=>s.status==='active');
+    const game=live.realGame.state();
+    const song=this.homeMusic?.owner===p.owner&&this.homeMusic.until>now?this.homeMusic.title:'';
+    const scene_links={
+      media:{tv_active:!!this.cinema?.view().playing||presence.label==='看视频',tv_title:this.state.tvHub?.watch_history?.[0]?.title??'',
+        music_active:!!song||presence.label==='听歌',music_title:song,reading_active:this.mediaLock,reading_title:live.reader.inspiration()??''},
+      draw_works:live.draw.state(c.day,this.getCfg()).works.slice(0,8).map(w=>({...w,character_id:cid})),
+      gifts:partnerView(life,c).gifts,real_game:{active:!!game.game?.running,title:game.active_game},
+      trpg:{active:!!(campaign||tavern),title:campaign?.module.name??tavern?.card_name??'',mode:campaign?.campaign_mode??tavern?.play_mode??''},
+      starpost_unread:(this.state.starpostBoard??[]).filter(post=>post.lamp_mode&&!post.unsealed).length,
+      away_places,away_details,
+    };
+    const snapshot={schema_version:'5.16.0',home_theme:h.theme??'warm_wood',active_session:session,scene_traces:h.traces??[],
+      guestbook:(h.guestbook??[]).map(n=>({...n,replies:n.reply?[n.reply]:[]})),mini_theater:h.theater??null,
+      timeline:[...h.timeline,...h.history].slice(0,50),light:{is_on:home||Object.values(members).some(m=>m.is_home)},
+      owner,owner_actor,members,companion_vitals,public_zones,bedrooms,owner_bedroom:room('bedroom:owner'),scene_links};
+    const revision=createHash('sha256').update(JSON.stringify(snapshot)).digest('hex').slice(0,16);
+    return structuredClone({...snapshot,revision,server_time:now});
+  }
+
+  homeAction(action:string,input:HomeInput={}) {
     const {home:h,realPlaces:places} = this.state;
     const name = String(input.name??'').trim().slice(0,48);
     const place = places.find(p=>p.name===name);
     const stamp = this.todayStr()+' '+hhmmInTz(new Date(),this.timezone);
     switch(action) {
+      case 'poseManifest':
+        return JSON.parse(readFileSync(new URL('../assets/poses/manifest.json',import.meta.url),'utf8'));
+      case 'poseAsset': {
+        const file=input.file;
+        if (typeof file!=='string'||!/^[a-z0-9_-]+\/[a-z0-9_-]+\.png$/.test(file)) throw Error('无效姿势文件');
+        return {dataUrl:'data:image/png;base64,'+readFileSync(new URL('../assets/poses/'+file,import.meta.url)).toString('base64')};
+      }
+      case 'theme': {
+        const theme=HOME_THEMES.find(t=>t===(input.theme??name));
+        if (!theme) throw Error('无效主题');
+        h.theme=theme;
+        this.save();
+        return {ok:true,home_theme:theme};
+      }
+      case 'sessionStart': case 'sessionEnd': case 'inviteZone': case 'guestbook':
+      case 'theaterTrigger': case 'quickChat': case 'homeHub':
+        return this.dollhouse(action,input);
       case 'trait':{
         if(!['','谨慎','细心','耐心','稳重','机灵','随性','好奇','勇敢'].includes(name))throw Error('未知特质');
         (this.state.living??={}).characterTrait=name;break;
@@ -555,10 +750,15 @@ export class CityLifeEngine {
         place.photos.splice(place.photos.indexOf(file),1);
         break;
       }
-      case 'owner': h.owner=name; h.ownerAt=Date.now(); break;
+      case 'owner':
+        h.owner=name; h.ownerAt=Date.now();
+        if (/外出|出门|不在家|离家|上班/.test(name)) h.lastOwnerHome=false;
+        break;
       case 'door':
         if (!doors.includes(name)) throw Error('门态无效');
         h.door=name; h.manualUntil=Date.now()+1800000;
+        h.inviteUntil=0;
+        h.zone='bedroom:'+this.sharedHub.instanceId;
         if (h.corner!=='外出') h.corner='私人卧室';
         break;
       case 'item':
@@ -876,7 +1076,7 @@ export class CityLifeEngine {
     }
     if(reading)this.mediaLock=true;
     try{
-      return await media.request(ctx,args,async(kind,data)=>{
+      const result=await media.request(ctx,args,async(kind,data)=>{
         const live=this.phoneContext(new Date()).p;
         if(this.phoneStopped||!live.enabled||live.owner!==p.owner)return null;
         if(kind==='model'&&live.online&&model&&p.decisionModel===live.decisionModel){
@@ -888,6 +1088,12 @@ export class CityLifeEngine {
         }
         return null;
       });
+      if (args.op==='music'&&args.mode==='pulse') {
+        this.homeMusic=result.snapshot?.state==='playing'||args.playing
+          ? {owner:p.owner,title:String(result.snapshot?.title||result.song||'').slice(0,120),until:Date.now()+15000}
+          : undefined;
+      } else if (args.op==='music'&&args.mode==='stop') this.homeMusic=undefined;
+      return result;
     }finally{if(reading)this.mediaLock=false}
   }
   private devices=new Map<string,{idleCouse:IdleCouse,realGame:RealGame,voiceHub:VoiceHub,presence:Presence,reader:OpenReader,draw:DrawStudio,creator:CreatorStudio}>();
@@ -2293,6 +2499,12 @@ export class CityLifeEngine {
     return this.bankSummary();
   }
 
+  formatLocal(iso:string) {
+    const date = new Date(iso);
+    if (!Number.isFinite(+date)) return '';
+    return dateStrInTz(date,this.timezone)+' '+hhmmInTz(date,this.timezone)+' ('+this.timezone+')';
+  }
+
   bankSummary(now = new Date()) {
     return new BankLoan(this.state.bankLoan).summary(this.state.wallet.balance, now);
   }
@@ -2642,6 +2854,7 @@ export class CityLifeEngine {
       }
     }
     const snapshot: SharedSnapshot = {
+      ...{homeMember:this.homeMember(now,this.dailyLifeContext(now))},
       instanceId: selfId, characterName: cfg.characterName || '小伴', cityName: map.city_name,
       petAvatar: cfg.petAvatar, updatedAt: now.toISOString(), currentPoi,
       customAvatarDataUrl: isPetImageDataUrl(cfg.customAvatarDataUrl) ? cfg.customAvatarDataUrl : '',
@@ -3115,6 +3328,7 @@ export class CityLifeEngine {
       delivered: false,
       price: cost,
       bought_poi_id: poiId,
+      bought_at: new Date().toISOString(),
     };
     this.state.wallet.gifts.unshift(item);
     this.state.wallet.transactions.unshift({ at: this.todayStr(), note: `买礼物：${item.name}`, amount: -cost });

@@ -29,6 +29,7 @@ import type { PlayHost, Tavern, Trpg } from './play_panel.ts';
 import type { ComicRecord } from '../image_studio.ts';
 import type { StarpostSerializedPost } from '../starpost_board.ts';
 import './style.css';
+import { createCoopanionHome3D } from './home_bridge.ts';
 
 function validate(raw:any) {
   const games = ["garden", "beacon", "beat"];
@@ -373,7 +374,7 @@ const consolePanel: WebUiPanel = {
         </nav>
         <div id="cl-banner" class="cl-banner" role="status" hidden></div>
 
-        <section id="cl-tab-starpost" class="cl-panel" hidden></section>
+        <section id="cl-tab-starpost" class="cl-panel" hidden><div id="cl-starpost-board"></div></section>
 
         <section id="cl-tab-map" class="cl-panel">
           <div class="cl-map-layout">
@@ -575,6 +576,12 @@ const consolePanel: WebUiPanel = {
           <article class="cl-card"><strong>地点时间线</strong><div id="cl-geo-log"></div></article>
         </section>
         <section id="cl-tab-nest" class="cl-panel cl-life" hidden>
+          <div class="home-view-bar" role="group" aria-label="小窝视图">
+            <button type="button" id="cl-home-3d" aria-pressed="true">3D 高楼小窝</button>
+            <button type="button" id="cl-home-2d" aria-pressed="false">2D 卡片视图</button>
+          </div>
+          <div class="home-dollhouse-host"></div>
+          <div class="home-cards" hidden>
           <article class="cl-card cl-owner-now"><strong id="cl-now"></strong><p id="cl-cast" hidden></p><div class="cl-life-row" id="cl-quick"></div>
             <form class="cl-life-row" id="cl-owner-now"><input class="cl-input" maxlength="48" name="name" placeholder="自定义状态 · 留空清除"><button class="cl-btn">切换状态</button></form>
           </article>
@@ -586,6 +593,7 @@ const consolePanel: WebUiPanel = {
             <form class="cl-life-row" id="cl-custom"><input required class="cl-input" name="name" maxlength="48" placeholder="自定义爱好物品"><input required type="number" name="price" class="cl-input" min=".01" step=".01" placeholder="价格"><button class="cl-btn">加入商店</button></form>
           </article>
           <article class="cl-card"><strong>小窝足迹</strong><div id="cl-nest-log"></div></article>
+          </div>
         </section>
         <section id="cl-tab-phone" class="cl-panel" hidden>
           <div class="ph-shell" data-screen="home">
@@ -601,6 +609,7 @@ const consolePanel: WebUiPanel = {
                 <path stroke="#8ad5fc" stroke-linecap="round" d="M15 91h36m18 8h50m32-8h23m39 12h22m-141 6h47M103 24h6m-3-3v6m105-15h4m-2-2v4m-26 18h3m-52 3h2"/>
               </svg><nav id="ph-apps" aria-label="手机应用"></nav>
             <div id="ph-window">
+            <section data-screen="starpost" id="ph-starpost"></section>
             <section data-screen="songs shelf"><div id="cm-media"></div></section>
             <section data-screen="presence"><div class="dv-app" id="presence-app"></div></section>
             <section data-screen="voice"><div class="dv-app" id="voice-app"></div></section>
@@ -1236,7 +1245,7 @@ const consolePanel: WebUiPanel = {
         loadMediaBlob: (fileName) => ctx.invokeBinary('media', [fileName]),
       });
       renderStarpostBoardPanel({
-        container: q('#cl-tab-starpost'),
+        container: q('#cl-starpost-board'),
         characterName: state.settings.characterName || '小伴',
         peerNames: (state.sharedPeers ?? []).map((p) => ({ id: p.instanceId, name: p.characterName })),
         today: state.starpost_board?.today || state.date,
@@ -2393,6 +2402,7 @@ const consolePanel: WebUiPanel = {
       if(key==='pc'){tab('computer');return;}
       if(key==='tv'){tab('tv');return;}
       if(['career','economy'].includes(key)){tab(key);return;}
+      q(key==='starpost'?'#ph-starpost':'#cl-tab-starpost').append(q('#cl-starpost-board'));
       shell.dataset.screen=key;void showMedia(key);
       if(key==='presence')void showCast();
       void showVoice(key==='voice');
@@ -2954,6 +2964,59 @@ const consolePanel: WebUiPanel = {
       }
     },3000);
 
+    const nestHost=q('.home-dollhouse-host');
+    const back=document.createElement('button');
+    back.type='button';
+    back.className='home-return-pill';
+    back.textContent='🏠 回到小窝';
+    back.hidden=true;
+    root.append(back);
+    let threeD=true, snapshot:unknown;
+    function jumpFromNest(target:string,jumpCtx:any) {
+      const phone:Record<string,string>={music:'songs',reader:'openReader',starpost:'starpost',voice:'voice',owner_pc:'presence'};
+      const pc:Record<string,string>={gallery:'draw',comic:'creator',real_game:'realgame',tavern:'tavern'};
+      const tabs:Record<string,string>={map:'map',tv:'tv',entryway_gifts:'economy',owner_schedule:'owner',status:'status',character:'settings'};
+      snapshot=jumpCtx.homeSnapshot;
+      if (phone[target]) { tab('phone'); screen(phone[target]); }
+      else if (pc[target]) { tab('computer'); desktop(pc[target]); }
+      else tab(tabs[target] || 'map');
+      back.hidden=false;
+    }
+    const nest=createCoopanionHome3D({
+      ctx,hostEl:nestHost,onJump:jumpFromNest,
+      weather:()=>state?.weather.condition || '晴',
+      art:cid=>{
+        const settings=state?.sharedPeers.find(peer=>peer.instanceId===cid) ?? state?.settings;
+        if (!settings) return;
+        const folders:Record<string,string>={cat:'hajimi',whale:'dafeiyu',star:'gpt',mang:'mang'};
+        return {sprite:petArt(settings).sprite,folder:folders[settings.petAvatar]};
+      },
+      onError:message=>setBanner(message,true,5000),
+      onFallback2d:reason=>{
+        setNestView(false);
+        setBanner('已切换到 2D 卡片视图 · '+reason,true,6000);
+      }
+    });
+    function setNestView(value:boolean) {
+      threeD=value;
+      q('#cl-home-3d').setAttribute('aria-pressed',String(value));
+      q('#cl-home-2d').setAttribute('aria-pressed',String(!value));
+      nestHost.hidden=!value;
+      q('.home-cards').hidden=value;
+      nest.setVisible(activeTab==='nest' && value);
+      if (!value) void renderExtra();
+    }
+    q('#cl-home-3d').onclick=()=>setNestView(true);
+    q('#cl-home-2d').onclick=()=>setNestView(false);
+    back.onclick=()=>{
+      setNestView(true);
+      tab('nest');
+      nest.restoreSnapshot(snapshot);
+      back.hidden=true;
+    };
+    ctx.interval(()=>{if (threeD && activeTab==='nest' && !document.hidden) void nest.update();},15000);
+    signal.addEventListener('abort',()=>{nest.destroy();back.remove();},{once:true});
+
     // Keep device routing and the top-level groups on the same tab state.
     const groups:Record<string,string[]>={
       城市:['map','real','nest'], 今日:['status','starpost'], 数字世界:['phone','tv','computer','digital5'],
@@ -2983,7 +3046,12 @@ const consolePanel: WebUiPanel = {
       btn.addEventListener('click', () => {
         activeTab = btn.dataset.tab || 'map';
         syncNav();
-        if(activeTab!=='phone')void showMedia('home');
+        nest.setVisible(activeTab==='nest' && threeD);
+        if(activeTab==='nest') back.hidden=true;
+        if(activeTab!=='phone') {
+          q('#cl-tab-starpost').append(q('#cl-starpost-board'));
+          void showMedia('home');
+        }
         if(activeTab==='settings')void showCenter();
         if(activeTab==='tv')tv.open(); else tv.close();
         if(activeTab==='phone'){screen('home');loadPhoneWall();}
