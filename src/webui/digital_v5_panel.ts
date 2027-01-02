@@ -1,6 +1,6 @@
 /**
  * Safe DOM renderer for Coopanion City Life v5.0 Digital Life & PC 2.0 tab.
- * Zero innerHTML: all user/external strings are bound via textContent.
+ * All user/external strings are bound via textContent.
  */
 
 export interface DigitalV5PanelDeps {

@@ -1,6 +1,6 @@
 /**
  * Client-side Four-Panel Memory Comic Album & HTML5 Canvas 2x2 / 1x4 PNG Compositor
- * for Coopanion City Life WebUI (zero innerHTML, zero Python/native dependencies).
+ * for Coopanion City Life WebUI (DOM nodes, zero Python/native dependencies).
  */
 import type { ComicRecord } from '../image_studio.ts';
 

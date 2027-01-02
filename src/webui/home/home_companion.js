@@ -41,7 +41,8 @@
     if (pet.door_state==="sleeping" || (pet.resting && !pet.door_state)) return sleep();
 
     // An ongoing task can outlive its schedule block. Prefer a matching live activity.
-    for (const raw of [pet.activity,pet.ongoing_task]) {
+    const task = pet.active_task ?? (pet.is_home && pet.door_state !== "sleeping" ? pet.ongoing_task : "");
+    for (const raw of [pet.activity,task]) {
       if (!raw) continue;
       const text=String(raw).replace(/\s/g,"").toLowerCase();
       if (bedroom) {
@@ -92,7 +93,7 @@
       return media.tv_active ? pose("watch_tv","sofa","🎬 追剧看片",.64,.015,1.6,.09)
         : pose("listen_music","sofa","🎵 听歌放松",.64,.025,3.5,-.08);
     if (zone==="study" && media.reading_active) return pose("study","desk","📖 专注阅读",.55,.01,1.7,-.07);
-    return pose("stroll",null,String(pet.activity || pet.ongoing_task || "悠闲地歇一会儿…").slice(0,24));
+    return pose("stroll",null,String(pet.activity || task || "悠闲地歇一会儿…").slice(0,24));
   }
 
   function painted(T,w,h,paint) {

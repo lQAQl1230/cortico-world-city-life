@@ -39,12 +39,13 @@
   function petCard(pet, scene, cb) {
     const activity=pet.is_home ? pet.activity : pet.awayDetail?.activity || pet.activity;
     const card = block(pet.name + " · " + (activity || (pet.is_home ? "在家" : "在外")));
-    if (pet.ongoing_task) {
+    const task = pet.active_task ?? (pet.is_home && pet.door_state !== "sleeping" ? pet.ongoing_task : "");
+    if (task) {
       const bar = node("progress");
       bar.max = 100;
       bar.value = Number(pet.ongoing_progress) || 0;
-      bar.setAttribute("aria-label", pet.ongoing_task);
-      card.append(node("p", pet.ongoing_task + " · " + bar.value + "%"), bar);
+      bar.setAttribute("aria-label", task);
+      card.append(node("p", task + " · " + bar.value + "%"), bar);
     }
     const wardrobe = scene.hub.wardrobes?.members?.[pet.cid];
     if (wardrobe?.outfits?.length) {

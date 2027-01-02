@@ -199,7 +199,7 @@ export function buildWeekSummary(input: WeekInput): WeekSummary {
   }
 
   const top = [...visitsByName.values()].sort(rankVisits)[0];
-  const relations = input.memories.filter((memory) => memory.category === 'relation');
+  const relations = input.memories.filter((memory) => memory.category === 'relation' || memory.category === 'meetup');
   const discoveries = input.memories.filter(
     (memory) => memory.category === 'location' && memory.summary.includes('新探索'),
   );

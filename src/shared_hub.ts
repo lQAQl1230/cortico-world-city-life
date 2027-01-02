@@ -6,7 +6,7 @@ import type { CityPoi } from './presets.ts';
 import type { LifeBlock } from './engine.ts';
 
 export type SharedPoi = Pick<CityPoi, 'poi_id' | 'name' | 'category' | 'norm_x' | 'norm_y' | 'is_indoor'>;
-type SharedBlock = Pick<LifeBlock, 'block_id' | 'start_at' | 'end_at' | 'poi_name' | 'is_indoor' | 'block_kind'>;
+type SharedBlock = Pick<LifeBlock, 'block_id' | 'start_at' | 'end_at' | 'poi_name' | 'is_indoor' | 'block_kind' | 'companions' | 'is_owner_outing'>;
 
 export interface SharedFeedItem {
   id: string;

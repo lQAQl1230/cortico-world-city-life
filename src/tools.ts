@@ -60,12 +60,13 @@ export const CITY_LIFE_TOOL_DECLS: ReadonlyArray<Omit<ToolDef, 'handler'>> = [
   {
     name: 'citylife_adjust',
     tags: ['write', 'act'],
-    description: 'Adjust an unfinished upcoming schedule block in today plan when chatting naturally about going somewhere.',
+    description: 'Go out with the owner now, optionally with other companions.',
     parameters: {
       type: 'object',
       properties: {
-        poi_name: { type: 'string', description: 'Destination name from the city map or neighborhood.' },
+        poi_name: { type: 'string', description: 'Any destination, including places outside the city map.' },
         activity: { type: 'string', description: 'Short natural description of the new plan.' },
+        companions: { anyOf: [{type:'string'}, {type:'array',items:{type:'string'}}], description: 'Optional companion names or IDs as a list or separated by commas, 、 or spaces.' },
       },
       required: ['poi_name', 'activity'],
     },
@@ -361,10 +362,10 @@ export function bindCityLifeTools(engine: CityLifeEngine, policy:ToolPolicy = {t
     },
 
     citylife_adjust: async (args) => {
-      await engine.ensureTodayPlan();
       const poi = String(args.poi_name ?? '').trim();
       const act = String(args.activity ?? '').trim();
-      const res = engine.adjustTodayFromChat(poi, act);
+      const companions = typeof args.companions==='string' || Array.isArray(args.companions) ? args.companions : undefined;
+      const res = engine.adjustTodayFromChat(poi, act, {companions});
       return res.ok ? res.message : { text: res.message, failed: true };
     },
 

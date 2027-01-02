@@ -24,8 +24,8 @@ const DESCRIBE: WorldDescribe = {
       en: 'Generates or refreshes today or tomorrow city-life plans, optionally rendering ComfyUI scene images.',
     },
     citylife_adjust: {
-      zh: '对话中根据约定调整今天后续未开始的行程或想去的城市地点。',
-      en: 'Adjusts an upcoming unfinished schedule block in today plan from chat.',
+      zh: '和主人约好出门时立即同步任意目的地和活动，可用 companions 指定同行伙伴。',
+      en: 'Start an outing with the owner at any destination, optionally listing companions.',
     },
     citylife_wallet: {
       zh: '查看零花钱与礼物背包，购买地点小礼物或标记送出礼物。',

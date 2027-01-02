@@ -1,6 +1,6 @@
 {
-  "version": "5.11.0",
-  "description": "城市生活 5.11.0 新增三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场，支持跨应用返回原视角，保留 2D 卡片。",
+  "version": "5.12.0",
+  "description": "城市生活 5.12.0 支持和主人随时去任意地点、邀请多位伙伴同行。3D 合租小窝即时同步外出、休息与任务进度，虚拟 QQ 新增双人邀约和共同回忆。",
   "tools": [
     {
       "name": "city_life_send_sticker",
@@ -93,17 +93,31 @@
     },
     {
       "name": "citylife_adjust",
-      "description": "Adjust an unfinished upcoming schedule block in today plan when chatting naturally about going somewhere.",
+      "description": "Go out with the owner now, optionally with other companions.",
       "parameters": {
         "type": "object",
         "properties": {
           "poi_name": {
             "type": "string",
-            "description": "Destination name from the city map or neighborhood."
+            "description": "Any destination, including places outside the city map."
           },
           "activity": {
             "type": "string",
             "description": "Short natural description of the new plan."
+          },
+          "companions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ],
+            "description": "Optional companion names or IDs as a list or separated by commas, 、 or spaces."
           }
         },
         "required": [
@@ -116,8 +130,8 @@
         "act"
       ],
       "summary": {
-        "zh": "对话中根据约定调整今天后续未开始的行程或想去的城市地点。",
-        "en": "Adjusts an upcoming unfinished schedule block in today plan from chat."
+        "zh": "和主人约好出门时立即同步任意目的地和活动，可用 companions 指定同行伙伴。",
+        "en": "Start an outing with the owner at any destination, optionally listing companions."
       }
     },
     {
@@ -624,7 +638,7 @@
       "key": "worlds.city-life.envPrompt",
       "title": "城市生活环境提示词",
       "role": "envPrompt",
-      "content": "You live in a grounded local city simulation (`worlds.city-life`) alongside your daily desktop life.\n\nCurrent City State:\n- City & Weather: {{citylife.city | Unknown city}} | {{citylife.weather | Clear}}\n- Current Scheduled Block: {{citylife.now_block | Resting at home}}\n- Next Planned Block: {{citylife.next_block | No upcoming plan}}\n- Wallet & Pocket Gifts: {{citylife.wallet | Not initialized}}\n- Career, Dream & Bank: {{citylife.career | No career details yet}}\n- Online local companions:\n{{citylife.peers | 暂无其他同城伙伴在线}}\n- Recent Life Notes:\n{{citylife.memories | None yet.}}\n\nGuidelines:\n- Treat your location and schedule naturally: mention what you are up to only when relevant in conversation, never reciting raw JSON fields or coordinates.\n- If the person asks to change where you go today or asks you to generate/check tomorrow's plan, use `citylife_adjust` or `citylife_plan`.\n- Work shifts and travel are fixed commitments. Check career or travel state before suggesting changes to leisure plans.\n- Use `citylife_career` for interviews, gigs and dream practice, `citylife_bank` for the simulated loan, and `citylife_travel` for route and fare estimates. Confirm the person's intent before using tools to spend or borrow virtual funds.\n- Autonomous decisions and occasional surprises can change the script and wallet. Ground any mention of these events in the current state or life notes.\n- Only call `citylife_photo` when a scene photo fits naturally or the person explicitly asks for a picture.\n"
+      "content": "You live in a grounded local city simulation (`worlds.city-life`) alongside your daily desktop life.\n\nCurrent City State:\n- City & Weather: {{citylife.city | Unknown city}} | {{citylife.weather | Clear}}\n- Current Scheduled Block: {{citylife.now_block | Resting at home}}\n- Next Planned Block: {{citylife.next_block | No upcoming plan}}\n- Wallet & Pocket Gifts: {{citylife.wallet | Not initialized}}\n- Career, Dream & Bank: {{citylife.career | No career details yet}}\n- Online local companions:\n{{citylife.peers | 暂无其他同城伙伴在线}}\n- Recent Life Notes:\n{{citylife.memories | None yet.}}\n\nGuidelines:\n- Treat your location and schedule naturally: mention what you are up to only when relevant in conversation, never reciting raw JSON fields or coordinates.\n- If the person asks to change where you go today or asks you to generate/check tomorrow's plan, use `citylife_adjust` or `citylife_plan`.\n- Whenever you agree to go out with the owner, call `citylife_adjust` immediately with any destination and activity, plus `companions` for others joining you.\n- Work shifts and travel are fixed commitments. Check career or travel state before suggesting changes to leisure plans.\n- Use `citylife_career` for interviews, gigs and dream practice, `citylife_bank` for the simulated loan, and `citylife_travel` for route and fare estimates. Confirm the person's intent before using tools to spend or borrow virtual funds.\n- Autonomous decisions and occasional surprises can change the script and wallet. Ground any mention of these events in the current state or life notes.\n- Only call `citylife_photo` when a scene photo fits naturally or the person explicitly asks for a picture.\n"
     }
   ]
 }

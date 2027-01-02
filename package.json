@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.11.1",
+  "version": "5.12.0",
   "author": "QAQ",
   "type": "module",
-  "description": "城市生活 5.11.1 修复虚拟 QQ 上滑阅读历史消息时被后台刷新折回底部的滚动问题；延续 5.11.0 三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场。",
+  "description": "城市生活 5.12.0 支持和主人随时去任意地点、邀请多位伙伴同行。3D 合租小窝即时同步外出、休息与任务进度，虚拟 QQ 新增双人邀约和共同回忆。",
   "keywords": [
     "cortico-world",
     "coopanion",
@@ -47,11 +47,11 @@
     "locales": {
       "zh": {
         "displayName": "真实城市生活 · 三端生活与统一 API 中心",
-        "description": "城市生活 5.11.0 新增三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场，支持跨应用返回原视角，保留 2D 卡片。"
+        "description": "城市生活 5.12.0 支持和主人随时去任意地点、邀请多位伙伴同行。3D 合租小窝即时同步外出、休息与任务进度，虚拟 QQ 新增双人邀约和共同回忆。"
       },
       "en": {
         "displayName": "Real City Life · Three Devices & Unified API Center",
-        "description": "City Life 5.11.0 adds a three-floor 3D home, three themes, shared activities, ensemble scenes and one-click return to your view. The 2D cards remain available."
+        "description": "City Life 5.12.0 supports spontaneous outings to any destination with multiple companions. The 3D loft reflects trips, rest and paused tasks instantly. Virtual QQ adds private invitations and shared memories."
       }
     },
     "webUiClient": "dist/webui.js",

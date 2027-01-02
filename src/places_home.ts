@@ -45,8 +45,20 @@ export type HomeTheater = Timed & {
 export type HomeMember = {
   name:string; is_home:boolean; door_state:string; busy:boolean; activity:string; zone_id:string;
   ongoing_task:string; ongoing_progress:number;
+  readonly ongoing_task_paused?:boolean; readonly active_task?:string;
+  readonly paused_task?:string; readonly paused_progress?:number;
+  readonly stage_status_label?:string; readonly ootd_name?:string; readonly is_owner_outing?:boolean;
   away_detail?:AwayDetail; pose_hint?:string; state_source?:string; state_updated_at?:string;
 };
+export function stageMember(member:HomeMember, outfit='', outing=false):HomeMember {
+  const sleeping=member.door_state==='sleeping';
+  const paused=sleeping || !member.is_home;
+  return {...member, ongoing_task_paused:paused, active_task:paused?'':member.ongoing_task,
+    paused_task:paused?member.ongoing_task:'', paused_progress:paused?member.ongoing_progress:0,
+    stage_status_label:outing?'和主人外出':!member.is_home?member.away_detail?.status_label||'在外':
+      sleeping?'睡觉中':member.door_state==='dnd'?'勿扰':'在家',
+    ootd_name:outfit, is_owner_outing:outing};
+}
 export type AwayDetail = {
   place:string; activity:string; status_label:string; eta_min:number|null; eta_clock:string;
 };

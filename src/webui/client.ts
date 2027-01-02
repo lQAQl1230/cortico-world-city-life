@@ -342,7 +342,9 @@ const consolePanel: WebUiPanel = {
       },
     });
 
-    root.innerHTML = `
+    // Only static templates and the escaped card produced by weekly.ts use markup.
+    const templateNodes=(markup:string)=>Array.from(new DOMParser().parseFromString(markup,'text/html').body.childNodes);
+    root.replaceChildren(...templateNodes(`
       <div class="cl-shell">
         <header class="cl-header">
           <img id="cl-avatar" class="cl-avatar" alt="">
@@ -891,7 +893,7 @@ const consolePanel: WebUiPanel = {
           <p id="cl-photo-meta" class="cl-muted"></p>
         </div>
       </div>
-    `;
+    `));
 
     const q = <T extends HTMLElement>(sel: string) => root.querySelector<T>(sel)!;
     function playHost<S>(key: string, read: PlayHost<S>['read'], write: PlayHost<S>['write']): PlayHost<S> {
@@ -1129,7 +1131,12 @@ const consolePanel: WebUiPanel = {
         row.className = `cl-row ${effectiveStatus(blk)}`;
         const info = document.createElement('div');
         info.style.flex = '1';
-        info.innerHTML = `<div><strong>${blk.start_at.slice(11, 16)}–${blk.end_at.slice(11, 16)}</strong> · ${ctx.ui.esc(blk.poi_name)}</div><div class="cl-muted">${ctx.ui.esc(blk.activity)}${blk.free_time?' · 自由安排 '+ctx.ui.esc(blk.free_time.start)+'–'+ctx.ui.esc(blk.free_time.end):''}</div>`;
+        const heading=document.createElement('div'), time=document.createElement('strong'), detail=document.createElement('div');
+        time.textContent=blk.start_at.slice(11,16)+'–'+blk.end_at.slice(11,16);
+        heading.append(time,' · '+blk.poi_name);
+        detail.className='cl-muted';
+        detail.textContent=blk.activity+(blk.free_time?' · 自由安排 '+blk.free_time.start+'–'+blk.free_time.end:'');
+        info.append(heading,detail);
         row.append(info);
         if (blk.image_file) {
           const btn = document.createElement('button');
@@ -1183,7 +1190,9 @@ const consolePanel: WebUiPanel = {
       q('#cl-summary-text').textContent = sleep?.is_sleeping
         ? (sleep.detail || `${sleep.label}中`)
         : (state.plan_label || state.active_block?.activity || '今日暂无安排');
-      q('#cl-map-city').innerHTML = `<strong>${ctx.ui.esc(state.city_map.city_name)}</strong> · 共 ${state.city_map.pois.length} 个地点`;
+      const city=document.createElement('strong');
+      city.textContent=state.city_map.city_name;
+      q('#cl-map-city').replaceChildren(city,` · 共 ${state.city_map.pois.length} 个地点`);
       q('#cl-poi-count').textContent = `${state.city_map.pois.length} 个`;
 
       const list = q('#cl-poi-list');
@@ -1193,7 +1202,11 @@ const consolePanel: WebUiPanel = {
         li.className = `cl-poi-item${poi.poi_id === selectedPoiId ? ' is-selected' : ''}`;
         const meta = CAT_META[poi.category] ?? CAT_META.other;
         const left = document.createElement('div');
-        left.innerHTML = `<strong>${ctx.ui.esc(poi.name)}</strong><div class="cl-muted">${meta.label} · ${poi.is_indoor ? '室内' : '室外'}</div>`;
+        const name=document.createElement('strong'), detail=document.createElement('div');
+        name.textContent=poi.name;
+        detail.className='cl-muted';
+        detail.textContent=meta.label+' · '+(poi.is_indoor?'室内':'室外');
+        left.append(name,detail);
         const btn = Object.assign(document.createElement('button'), { type: 'button', className: 'cl-btn', textContent: '编辑' });
         btn.addEventListener('click', () => openPoiModal(poi), { signal });
         li.append(left, btn);
@@ -1420,11 +1433,11 @@ const consolePanel: WebUiPanel = {
       if(rows.childElementCount>=64){setBanner('最多添加 64 个节日或生日',true,4000);return;}
       const row=document.createElement('div');
       row.className='cl-festival-item';
-      row.innerHTML='<label>类型<select name="kind" class="cl-select"><option value="festival">节日</option><option value="birthday">生日</option></select></label>'+
+      row.append(...templateNodes('<label>类型<select name="kind" class="cl-select"><option value="festival">节日</option><option value="birthday">生日</option></select></label>'+
         '<label>月日<input name="date" class="cl-input" required maxlength="5" placeholder="05-20" pattern="[0-9]{2}-[0-9]{2}"></label>'+
         '<label>名称或昵称<input name="name" class="cl-input" required maxlength="32" placeholder="例如小禾"></label>'+
         '<label>剧本灵感（选填）<input name="hint" class="cl-input" maxlength="80" placeholder="例如写一张生日卡"></label>'+
-        '<button class="cl-btn" type="button">移除</button>';
+        '<button class="cl-btn" type="button">移除</button>'));
       if(item)row.querySelectorAll<HTMLInputElement|HTMLSelectElement>('[name]').forEach(f=>{
         f.value=item[f.name as keyof FestivalEvent]||'';
       });
@@ -1458,7 +1471,7 @@ const consolePanel: WebUiPanel = {
         const sIn = Object.assign(document.createElement('input'), { className: 'cl-input', value: slot.start, placeholder: '09:00' });
         const eIn = Object.assign(document.createElement('input'), { className: 'cl-input', value: slot.end, placeholder: '18:00' });
         const stSel = document.createElement('select'); stSel.className = 'cl-select';
-        stSel.innerHTML = '<option value="work">工作学习</option><option value="free">空闲陪伴</option><option value="rest">睡觉休息</option>';
+        stSel.append(new Option('工作学习','work'),new Option('空闲陪伴','free'),new Option('睡觉休息','rest'));
         stSel.value = slot.status;
         const del = Object.assign(document.createElement('button'), { type: 'button', className: 'cl-btn danger', textContent: '删除' });
         sIn.addEventListener('input', () => { slot.start = sIn.value; }, { signal });
@@ -2487,6 +2500,8 @@ const consolePanel: WebUiPanel = {
         chats.get(key)!.push(m);
       }
       for(const id of box.peers)if(!chats.has(id))chats.set(id,[]);
+      const partner=(card:typeof box.plans[number])=>card.from===box.self?card.to:card.from;
+      for(const card of box.plans)if(!chats.has(partner(card)))chats.set(partner(card),[]);
       const inbox=q('#cl-inbox');
       const title=(k:string)=>k==='group'?'同城小群':box.names[k]||'同城伙伴';
       if(!chats.has(thread)){thread='';mailRenderedThread='';mailRenderedTail='';}
@@ -2496,6 +2511,18 @@ const consolePanel: WebUiPanel = {
         const back=document.createElement('button');
         back.type='button';back.textContent='‹ 返回　'+title(thread);back.onclick=()=>select('');
         inbox.append(back);
+        const cards=box.plans.filter(card=>partner(card)===thread);
+        if(box.peers.includes(thread)&&!cards.some(card=>card.from===box.self&&card.status!=='fulfilled')){
+          const actions=document.createElement('div');
+          actions.append('15 分钟后一起去 ');
+          for(const kind of ['约饭','约逛街','约玩']){
+            const button=document.createElement('button');
+            button.type='button';button.textContent=kind;
+            button.onclick=()=>void phoneCall('pocket_invite',{to:thread,kind});
+            actions.append(button);
+          }
+          inbox.append(actions);
+        }
         const stream=document.createElement('div');
         stream.className='qq-stream';inbox.append(stream);
         const ordered=[...chats.get(thread)!].reverse();
@@ -2511,8 +2538,14 @@ const consolePanel: WebUiPanel = {
           }
           stream.lastElementChild!.classList.toggle('mine',mine);
         }
+        for(const card of cards.reverse()){
+          const status={pending:'等待回应',accepted:'已接受',fulfilled:'已赴约'}[card.status];
+          row('#cl-inbox .qq-stream',card.kind+' · '+new Date(card.start).toLocaleString(),status,
+            card.status==='pending'&&card.to===box.self?'接受邀约':'',()=>void phoneCall('pocket_accept',card.id));
+          stream.lastElementChild!.classList.toggle('mine',card.from===box.self);
+        }
         if(!stream.childElementCount)stream.textContent='还没有聊天记录';
-        const tailKey=ordered.length+':'+(ordered[ordered.length-1]?.id??'');
+        const tailKey=ordered.length+':'+(ordered[ordered.length-1]?.id??'')+':'+(cards.at(-1)?.id??'');
         const threadChanged=mailRenderedThread!==thread;
         const hasNew=tailKey!==mailRenderedTail;
         mailRenderedThread=thread;mailRenderedTail=tailKey;
@@ -2532,7 +2565,8 @@ const consolePanel: WebUiPanel = {
             body=document.createElement('small'),badge=document.createElement('b');
           b.className='qq-contact';b.type='button';b.onclick=()=>select(key);
           name.textContent=title(key);avatar.textContent=[...title(key)][0];
-          body.textContent=preview?.text||'还没有聊天记录';
+          const pending=box.plans.find(card=>card.from===key&&card.status==='pending');
+          body.textContent=pending?pending.kind+' · 等待回应':preview?.text||'还没有聊天记录';
           badge.textContent=count?String(count):preview?new Date(preview.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'}):'';
           badge.classList.toggle('unread',!!count);
           b.append(avatar,name,body,badge);inbox.append(b);
@@ -3153,7 +3187,7 @@ const consolePanel: WebUiPanel = {
       q('#cl-week-msg').textContent = '正在整理这周的生活…';
       void ctx.invoke<{ ok: boolean; summary: { stats: Record<string, unknown>; highlights: string[]; card_html: string } }>('weekSummary', [])
         .then((res) => {
-          q('#cl-week-card').innerHTML = res?.summary?.card_html || '';
+          q('#cl-week-card').replaceChildren(...templateNodes(res?.summary?.card_html || ''));
           q('#cl-week-msg').textContent = res?.summary
             ? `去过 ${res.summary.stats.places} 个地方 · 花了 ¥${res.summary.stats.spend}`
             : '这周还没有记录。';

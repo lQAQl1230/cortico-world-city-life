@@ -4,8 +4,23 @@ import {randomUUID} from 'node:crypto';
 import {safeSharedRoomId} from './config.ts';
 
 const valid=(id:string)=>/^inst-[a-f0-9]{12}$/.test(id);
+const kinds=['约饭','约逛街','约玩'] as const;
+const experiences={约饭:'一起吃了饭',约逛街:'一起逛了街',约玩:'一起玩了一会儿'};
+type PairMoment={id:string; at:number; from:string; to:string; text:string};
+export type PairPlan={
+  id:string; from:string; to:string; kind:typeof kinds[number]; start:number; end:number;
+  status:'pending'|'accepted'|'fulfilled'; fulfilledAt?:number; moment?:PairMoment;
+};
+function validPlan(p:PairPlan,id:string) {
+  return p && typeof p.id==='string' && /^[a-f0-9-]{36}$/.test(p.id)
+    && valid(p.from) && valid(p.to) && p.from!==p.to && (p.from===id || p.to===id)
+    && kinds.includes(p.kind) && Number.isSafeInteger(p.start) && Number.isSafeInteger(p.end) && p.start>=0 && p.end<=8640000000000000
+    && p.start<p.end && (p.status==='pending' && p.from===id || p.status==='accepted'
+      || p.status==='fulfilled' && Number.isFinite(p.fulfilledAt) && p.moment?.id===p.id
+        && p.moment.at===p.start && p.moment.from===p.from && p.moment.to===p.to && p.moment.text===experiences[p.kind]);
+}
 type Letter={attachment?:string,audience?:string[],id:string,sender:string,to:string,text:string,at:number,read:boolean};
-type Box={daily?:{day:string,last:number,privateCount:number,groupCount:number},group?:boolean,out:Letter[],seen:string[],name:string,until:number};
+type Box={plans?:PairPlan[],daily?:{day:string,last:number,privateCount:number,groupCount:number},group?:boolean,out:Letter[],seen:string[],name:string,until:number};
 // Single writer per instance. The user's notes never enter the shared directory.
 export class Pocket {
   dir:string;
@@ -18,6 +33,7 @@ export class Pocket {
     if(!existsSync(file))return {out:[],seen:[],name:'',until:0};
     const x=JSON.parse(readFileSync(file,'utf8'));
     if(!Array.isArray(x.out)||!Array.isArray(x.seen)||typeof x.name!=='string')throw Error('信箱损坏');
+    x.plans=Array.isArray(x.plans)?x.plans.filter((p:PairPlan)=>validPlan(p,id)):[];
     x.out=x.out.filter((v:Letter)=>v?.sender===id&&(valid(v.to)||v.to==='group'&&Array.isArray(v.audience)&&v.audience.every(valid))&&typeof v.id==='string'&&typeof v.text==='string'&&Number.isFinite(v.at)).slice(0,50);
     return x;
   }
@@ -28,12 +44,25 @@ export class Pocket {
   }
   view(group=false,now=Date.now()){
     const own=this.load(this.id),messages:Letter[]=own.out.filter(m=>group||m.to!=="group"),circle:string[]=[],names:Record<string,string>={},peers:string[]=[];
+    const cards=new Map(own.plans?.map(p=>[p.id,{...p}]));
+    const moments=new Map<string,PairMoment>();
+    for(const card of cards.values())if(card.status==='fulfilled'&&card.moment)moments.set(card.id,card.moment);
     if(existsSync(this.dir))for(const file of readdirSync(this.dir)){
       const id=file.slice(0,-5);
       if(!file.endsWith('.json')||!valid(id)||id===this.id)continue;
       try{
         const box=this.load(id);
         names[id]=box.name.slice(0,32)||id;
+        // Only the recipient's matching reply can accept one of our offers.
+        for(const p of box.plans??[]){
+          const card=cards.get(p.id);
+          if(!card && p.to===this.id && p.status==='pending' && p.end>now)cards.set(p.id,p);
+          else if(card && card.from===p.from && card.to===p.to && p.start===card.start
+            && p.end===card.end && p.kind===card.kind && p.status!=='pending'){
+            if(card.from===this.id && card.to===id && card.status==='pending')card.status='accepted';
+            if(p.status==='fulfilled'&&p.moment)moments.set(p.id,p.moment);
+          }
+        }
         if(box.until>now&&box.until<=now+300000){
           peers.push(id);
           if(group&&box.group)circle.push(id);
@@ -42,7 +71,40 @@ export class Pocket {
       }catch{/* A broken peer cannot block another mailbox. */}
     }
     messages.sort((a,b)=>b.at-a.at);messages.splice(50);
-    return {messages:messages.map(({audience,...m})=>m),names,circle:circle.sort(),peers:peers.sort(),unread:messages.filter(m=>m.sender!==this.id&&!m.read).length};
+    const plans=[...cards.values()].filter(p=>p.status!=='pending'||p.end>now);
+    return {plans,moments:[...moments.values()],messages:messages.map(({audience,...m})=>m),names,circle:circle.sort(),peers:peers.sort(),unread:messages.filter(m=>m.sender!==this.id&&!m.read).length};
+  }
+  private saveCard(box:Box,card:PairPlan,now:number){
+    // Cards have their own retention, independent of the 50-message scrollback.
+    const older=this.view(false,now).plans.filter(p=>p.id!==card.id && (p.from===this.id || p.status!=='pending'));
+    box.plans=[card,...older.filter(p=>p.status!=='fulfilled'),...older.filter(p=>p.status==='fulfilled').slice(0,49)];
+    this.save(box);
+  }
+  invite(to:string,kind:PairPlan['kind'],now:number){
+    if(!kinds.includes(kind)||!this.view(false,now).peers.includes(to))throw Error('请选择在线伙伴和邀约类型');
+    const box=this.load(this.id);
+    if(box.plans?.some(p=>p.from===this.id && p.to===to && p.end>now && p.status!=='fulfilled'))throw Error('已有邀约在等待');
+    const start=now+15*60000;
+    this.saveCard(box,{id:randomUUID(),from:this.id,to,kind,start,end:start+90*60000,status:'pending'},now);
+  }
+  accept(id:string,now:number){
+    const card=this.view(false,now).plans.find(p=>p.id===id && p.to===this.id && p.status==='pending');
+    if(!card)throw Error('邀约已变化或过期');
+    this.saveCard(this.load(this.id),{...card,status:'accepted'},now);
+  }
+  settle(now:number,record:(moment:PairMoment,name:string)=>void){
+    const {plans,names}=this.view(false,now);
+    let count=0;
+    for(const card of plans){
+      if(card.status!=='accepted'||now<card.start)continue;
+      const peer=card.from===this.id?card.to:card.from;
+      // Both mailboxes hold the same event, even if one participant catches up later.
+      const moment={id:card.id,at:card.start,from:card.from,to:card.to,text:experiences[card.kind]};
+      record(moment,names[peer]||'同城伙伴');
+      this.saveCard(this.load(this.id),{...card,status:'fulfilled',fulfilledAt:now,moment},now);
+      count++;
+    }
+    return count;
   }
   send(to:string,event:string,text:string,at:number,sticker?:string){
     if(!valid(to)||to===this.id||!event||!text.trim()||text.length>240||!Number.isFinite(at))throw Error('无效私信');
@@ -153,11 +215,16 @@ export class PocketService {
     const meta={enabled,group,available,self:box.id,notes:p.enabled?p.notes??[]:[]};
     if(enabled){
       try{
-        const {messages,names,peers,unread}=box.view(group,c.now.getTime());
-        return {...meta,messages,names,peers,unread};
+        const {messages,names,peers,unread,plans,moments}=box.view(group,c.now.getTime());
+        return {...meta,messages,names,peers,unread,plans,moments};
       }catch{meta.available=false;}
     }
-    return {...meta,messages:[],names:{} as Record<string,string>,peers:[] as string[],unread:0};
+    return {...meta,messages:[],names:{} as Record<string,string>,peers:[] as string[],unread:0,plans:[],moments:[]};
+  }
+
+  settle(p:Phone,c:LifeCtx,record:(moment:PairMoment,name:string)=>void){
+    if(!p.enabled||!c.socialEnabled||p.mailRoom!==c.room)return 0;
+    return this.mailbox(p,c).settle(c.now.getTime(),record);
   }
 
   change(p:Phone,c:LifeCtx,action:string,value:unknown){
@@ -169,6 +236,14 @@ export class PocketService {
     }else if(action==='note_delete'){
       if(!p.notes?.some(n=>n.id===value))throw Error('笔记已变化');
       p.notes=p.notes.filter(n=>n.id!==value);
+    }else if(action==='pocket_invite'||action==='pocket_accept'){
+      if(!c.socialEnabled||p.mailRoom!==c.room)throw Error('同城私信未启用');
+      const box=this.mailbox(p,c);
+      if(action==='pocket_accept')box.accept(String(value),c.now.getTime());
+      else {
+        const input=value as Pick<PairPlan,'to'|'kind'>;
+        box.invite(input?.to,input?.kind,c.now.getTime());
+      }
     }else if(action==='pocket_read'){
       if(!c.socialEnabled||p.mailRoom!==c.room||typeof value!=='string')throw Error('同城私信未启用');
       this.mailbox(p,c).read(value,p.mailGroup);

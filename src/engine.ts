@@ -87,6 +87,8 @@ export interface LifeBlock {
   is_highlight?: boolean;
   block_kind?: 'leisure' | 'work' | 'part_time' | 'travel';
   meetup_id?: string | null;
+  is_owner_outing?: boolean;
+  companions?: string[];
   job_id?: string;
   trip_id?: string;
   scene_hint_en?: string;
@@ -128,7 +130,7 @@ export interface WalletTx {
 
 export interface MemoryItem {
   id: string;
-  category: 'location' | 'relation' | 'mood';
+  category: 'location' | 'relation' | 'mood' | 'owner_interaction' | 'meetup';
   summary: string;
   poi_id: string;
   date: string;
@@ -159,7 +161,7 @@ interface AutonomousAction {
 import { GOODS, assets } from './living.ts';
 import { newHome, observeOwnerFromText, syncHome, vehicles, doors, setPlace, addPhoto, photo, type Place, type Home } from './places_home.ts';
 import { HOME_THEMES, available, buildLocalTheater, cornerToZone, endHomeSession, pruneExpiredSession,
-  chatHistory, derivePoseHint, type AwayDetail, startHomeSession, zoneActivities, zoneToCorner, type HomeMember } from './places_home.ts';
+  chatHistory, derivePoseHint, stageMember, type AwayDetail, startHomeSession, zoneActivities, zoneToCorner, type HomeMember } from './places_home.ts';
 type HomeInput=Partial<Place> & {
   history?:unknown;
   data?:string; price?:number; file?:string; theme?:string; session_type?:string; sessionType?:string;
@@ -497,21 +499,48 @@ export class CityLifeEngine {
     if (vehicles([name]).length) this.once('vehicle_unlock','解锁了'+name,'ride:'+name);
   }
 
-  private household(now:Date, date:string, active?:LifeBlock) {
+  private localStamp(now:Date) {
+    return dateStrInTz(now,this.timezone)+'T'+hhmmInTz(now,this.timezone)+':00';
+  }
+
+  private ownerOutingAt(stamp:string, b?:Partial<LifeBlock>|null):boolean {
+    return !!b?.poi_id && !!b.start_at && !!b.end_at && b.start_at<=stamp && stamp<b.end_at
+      && b.status!=='cancelled' && b.status!=='completed' && b.poi_id!==this.state.cityMap.home_poi_id
+      && (b.status==='modified' || b.poi_id.startsWith('outing:') || !!b.is_owner_outing);
+  }
+
+  // A late departure belongs to its start day, even while the next day's plan is loaded.
+  private scheduleAt(stamp:string) {
+    const day=stamp.slice(0,10), plans=this.state.plansByDate;
+    const timing=streets.schedule(plans[day],stamp);
+    const outing=plans[day]?.blocks.find(b=>b.is_owner_outing && this.ownerOutingAt(stamp,b))
+      ?? plans[addDays(day,-1)]?.blocks.find(b=>this.ownerOutingAt(stamp,b));
+    return outing ? {...timing,active:outing,label:outing.activity,plan_phase:'active',has_plan:true} : timing;
+  }
+
+  private hasActiveOwnerOuting(now:Date, active?:LifeBlock|null):boolean {
+    const stamp=this.localStamp(now);
+    return this.ownerOutingAt(stamp,active===undefined?this.scheduleAt(stamp).active:active);
+  }
+
+  private household(now:Date, date:string, active?:LifeBlock | null) {
     const {home:h,cityMap,travelTrips,careerState} = this.state;
-    const sleepSt = this.getSleepState(now, active ?? undefined);
-    if (!this.state.plansByDate[date] && !sleepSt.is_sleeping) return;
+    active??=this.scheduleAt(this.localStamp(now)).active;
+    const outing=this.hasActiveOwnerOuting(now,active);
+    const sleepSt = this.getSleepState(now, active);
+    if (!this.state.plansByDate[date] && !sleepSt.is_sleeping && !outing) return;
     const before = JSON.stringify(h);
+    if (outing && h.door==='sleeping') h.door='open';
     const cfg = this.getCfg();
     const away = travelTrips.some(t=>['visiting','returning','traveling'].includes(tripStatus(t,now)));
-    const moving = this.state.plansByDate[date]
+    const moving = !outing && this.state.plansByDate[date]
       ? streets.route(this.state.plansByDate[date].blocks,cityMap,this.dailyLifeContext(now))
       : null;
-    const present = sleepSt.is_sleeping || (!moving && !away && (!active || active.poi_id===cityMap.home_poi_id));
+    const present = !outing && (sleepSt.is_sleeping || (!moving && !away && (!active || active.poi_id===cityMap.home_poi_id)));
     const others = this.sharedPeers.filter(p=>p.online && p.currentPoi.category==='home')
       .map(p=>p.characterName);
     const clock = date+' '+hhmmInTz(now,this.timezone);
-    const location = sleepSt.is_sleeping ? '家' : moving ? '途中' : away ? '旅行中' : active?.poi_name || '家';
+    const location = outing ? active!.poi_name : sleepSt.is_sleeping ? '家' : moving ? '途中' : away ? '旅行中' : active?.poi_name || '家';
     if (location!==h.lastPlace) {
       if (this.state.realPlaces.some(p=>p.name===location))
         h.timeline = [clock+' 到达 '+location,...h.timeline].slice(0,50);
@@ -535,10 +564,13 @@ export class CityLifeEngine {
 
   private homeMember(now:Date,c:LifeCtx):HomeMember {
     const h=this.state.home;
-    const sleeping=this.getSleepState(now).is_sleeping || h.door==='sleeping';
-    const door_state=sleeping?'sleeping':h.door;
-    const trip=this.state.travelTrips.find(t=>['visiting','returning','traveling'].includes(tripStatus(t,now)));
-    const is_home=c.home && !trip;
+    const stamp=this.localStamp(now);
+    const {active}=this.scheduleAt(stamp);
+    const outing=this.hasActiveOwnerOuting(now,active);
+    const sleeping=!outing && (this.getSleepState(now,active).is_sleeping || h.door==='sleeping');
+    const trip=outing?undefined:this.state.travelTrips.find(t=>['visiting','returning','traveling'].includes(tripStatus(t,now)));
+    const is_home=!outing && !trip && (sleeping || c.home);
+    const door_state=!is_home?'out':sleeping?'sleeping':h.door;
     const resting=sleeping||door_state==='dnd';
     const zone_id=resting?'bedroom:'+c.id:cornerToZone(h.corner,c.id);
     const member:HomeMember={name:c.name||'小伴',is_home,door_state,busy:c.busy,zone_id,
@@ -547,9 +579,7 @@ export class CityLifeEngine {
       ongoing_task:h.task,ongoing_progress:h.progress};
     if (!is_home) {
       const blocks=(this.state.plansByDate[c.day]?.blocks??[]).filter(b=>b.status!=='cancelled');
-      const stamp=c.day+'T'+hhmmInTz(now,this.timezone)+':00';
-      const active=blocks.find(b=>b.start_at<=stamp && stamp<b.end_at);
-      const road=streets.route(blocks,this.state.cityMap,c);
+      const road=outing?undefined:streets.route(blocks,this.state.cityMap,c);
       const homeId=this.state.cityMap.home_poi_id;
       const returning=trip?tripStatus(trip,now)==='returning':
         !!road && blocks.some(b=>b.block_id===road.id && b.poi_id===homeId);
@@ -566,7 +596,7 @@ export class CityLifeEngine {
       member.away_detail={place,activity:member.activity,status_label:returning?'返程途中':'在外',eta_min,
         eta_clock:eta_min===null?'':hhmmInTz(new Date(+now+eta_min*60000),this.timezone)};
     }
-    return member;
+    return stageMember(member,this.state.living?.wearing??'',outing);
   }
 
   private dollhouse(action:string,input:HomeInput) {
@@ -584,7 +614,7 @@ export class CityLifeEngine {
       if (!id||id===cid||id==='owner'||peer.cityName!==c.city) continue;
       const shared=(peer as SharedPeer & {homeMember?:HomeMember}).homeMember;
       const is_home=peer.online && (shared?.is_home??(peer.currentPoi.category==='home'));
-      const door_state=shared?.door_state??(/睡觉|睡眠/.test(peer.currentActivity)?'sleeping':'open');
+      const door_state=!is_home?'out':shared?.door_state??(/睡觉|睡眠/.test(peer.currentActivity)?'sleeping':'open');
       members[id]={name:peer.characterName,is_home,door_state,
         zone_id:shared?.zone_id??(door_state==='sleeping'?'bedroom:'+id:'living_room'),
         busy:shared?.busy??['work','part_time','travel'].includes(peer.activeBlock?.block_kind??''),
@@ -600,6 +630,7 @@ export class CityLifeEngine {
           status_label:peer.online?detail?.status_label||'在外':'离线',
           eta_min:eta==null||age>eta?null:eta-age,eta_clock:detail?.eta_clock??''};
       }
+      members[id]=stageMember(members[id],shared?.ootd_name,peer.online && !!shared?.is_owner_outing);
     }
     const self=members[cid];
     const target=input.character_id??input.cid??cid;
@@ -1341,11 +1372,11 @@ export class CityLifeEngine {
     }
     if(action==='off'){this.identity.stop();p.personalPlayback=false;}
     if(this.identity.busy&&!revoke&&/^(cinema_|video_)/.test(action))throw Error('请先关闭独立登录窗口');
-    if(['pocket_on','pocket_group','pocket_read','note_add','note_delete'].includes(action)){
+    if(['pocket_on','pocket_group','pocket_read','pocket_invite','pocket_accept','note_add','note_delete'].includes(action)){
       if(this.phoneRequest||this.videoJob||this.cinema)throw Error('请等设备空闲后操作');
       const c=this.dailyLifeContext();
       this.pocketService.change(p,c,action,input.value);
-      if(action!=='pocket_read')this.commitPhone(p);
+      if(!['pocket_read','pocket_invite','pocket_accept'].includes(action))this.commitPhone(p);
       this.pocketService.sync(p,c);
       return this.phoneStatus();
     }
@@ -1515,7 +1546,28 @@ export class CityLifeEngine {
     return this.phoneStatus();
   }
 
+  settleAcceptedPairPlans(now=new Date()):number {
+    if(this.phoneStopped || !Number.isFinite(now.getTime()))return 0;
+    const {p,c}=this.phoneContext(now);
+    try {
+      return this.pocketService.settle(p,c,(moment,name)=>{
+        const id='pair:'+moment.id;
+        if(this.state.memories.some(m=>m.id===id))return;
+        const memory:MemoryItem={id,category:'meetup',summary:`和${name}如约见面，${moment.text}。`,
+          poi_id:'',date:dateStrInTz(new Date(moment.at),this.timezone)};
+        // Save the stable ID first so a retry after a mailbox write failure is harmless.
+        const previous=this.state.memories;
+        this.state.memories=[memory,...previous].slice(0,40);
+        try{this.save();}catch(error){this.state.memories=previous;throw error;}
+      });
+    }catch{
+      // A temporarily unavailable mailbox can retry on the next tick.
+      return 0;
+    }
+  }
+
   async phoneTick(now=new Date(),manual=false){
+    if(!manual)this.settleAcceptedPairPlans(now);
     if(this.identity.busy)return;
     if(this.cinema){this.syncCinema();return;}
     const {p,c,free}=this.phoneContext(now);
@@ -1662,9 +1714,9 @@ export class CityLifeEngine {
     const blocks = this.state.plansByDate[day]?.blocks ?? [];
     const candidates = blocks.filter((block) => block.status !== 'cancelled');
     const stamp = `${day}T${clock}:00`;
-    const active = candidates.find((block) => block.start_at <= stamp && stamp < block.end_at);
+    const {active}=this.scheduleAt(stamp);
     const lastLocation = active ?? [...candidates]
-      .filter((block) => block.start_at <= stamp)
+      .filter((block) => block.start_at <= stamp && !block.is_owner_outing)
       .sort((a, b) => b.start_at.localeCompare(a.start_at))[0];
     const road=streets.route(candidates,this.state.cityMap,{day,hour,minute});
     const busy = !!road||candidates.some((block) => {
@@ -1861,10 +1913,7 @@ export class CityLifeEngine {
         }
         const cfg = this.getCfg();
         if (cfg.enableDailyLife !== false && cfg.enableAiAutonomy !== false) {
-          const clock = context.day + 'T' + hhmmInTz(now, this.timezone) + ':00';
-          const blocks = (this.state.plansByDate[context.day]?.blocks ?? []).filter((b) => b.status !== 'cancelled');
-          const active = blocks.find((b) => b.start_at <= clock && clock < b.end_at);
-          this.household(now, context.day, active);
+          this.household(now, context.day);
         }
       }
       if (context.enabled || state.computer?.session || state.computer?.auto) {
@@ -1917,21 +1966,21 @@ export class CityLifeEngine {
     }
   }
 
-  private settleTodayBlocks(): void {
-    const today = this.todayStr();
-    const nowM = toMinutes(hhmmInTz(new Date(), this.timezone));
+  private settleTodayBlocks(now=new Date()): void {
+    const stamp=this.localStamp(now);
+    const today=stamp.slice(0,10);
     let dirty = false;
     const completedWork: string[] = [];
     const plans = Object.values(this.state.plansByDate).filter((plan) => plan.date <= today)
       .sort((a, b) => a.date.localeCompare(b.date));
     for (const plan of plans) {
-      if (plan.date !== today && !plan.blocks.some((block) => block.block_kind === 'work' && block.status !== 'completed' && block.status !== 'cancelled')) continue;
+      if (plan.date !== today && !plan.blocks.some((block) => (block.block_kind === 'work' || block.is_owner_outing || block.end_at.slice(0,10)>plan.date) && block.status !== 'completed' && block.status !== 'cancelled')) continue;
       for (const block of plan.blocks) {
         if (block.status === 'cancelled' || block.status === 'completed') continue;
         const start = toMinutes(block.start_at.slice(11, 16));
         const end = toMinutes(block.end_at.slice(11, 16));
-        const finished = plan.date < today || nowM >= end;
-        const status = finished ? 'completed' : block.status === 'modified' ? 'modified' : nowM >= start ? 'active' : 'planned';
+        const finished = stamp >= block.end_at;
+        const status = finished ? 'completed' : block.status === 'modified' ? 'modified' : stamp >= block.start_at ? 'active' : 'planned';
         if (finished && block.block_kind === 'work' && block.job_id) {
           const career = this.state.careerState;
           const week = weekStart(plan.date);
@@ -2061,7 +2110,7 @@ export class CityLifeEngine {
     const nowM = date === this.todayStr() ? toMinutes(hhmmInTz(new Date(), this.timezone)) : 0;
     let changed = 0;
     for (const blk of plan.blocks) {
-      if (isCommitment(blk) || blk.status === 'completed' || blk.status === 'cancelled') continue;
+      if (isCommitment(blk) || blk.is_owner_outing || blk.status === 'completed' || blk.status === 'cancelled') continue;
       if (toMinutes(blk.start_at.slice(11, 16)) < nowM && blk.status !== 'active') continue;
       if (!blk.is_indoor) {
         const alt = indoorPois[changed % Math.max(1, indoorPois.length)] ?? home;
@@ -2778,7 +2827,7 @@ export class CityLifeEngine {
         this.playOnPc(now);
       }
     } catch { /* A busy shared table must not block other background activities. */ }
-    if(!this.phoneStopped) await this.phoneTick(new Date());
+    if(!this.phoneStopped) await this.phoneTick(now);
   }
 
   private roomFeed(room: string): SharedFeedItem[] {
@@ -2806,7 +2855,7 @@ export class CityLifeEngine {
     const date = dateStrInTz(now, this.timezone);
     const clock = date + 'T' + hhmmInTz(now, this.timezone) + ':00';
     const blocks = (this.state.plansByDate[date]?.blocks ?? []).filter((block) => block.status !== 'cancelled');
-    const {active,label}=streets.schedule(this.state.plansByDate[date],clock);
+    const {active,label}=this.scheduleAt(clock);
     if (cfg.enableDailyLife!==false && cfg.enableAiAutonomy!==false) this.household(now,date,active);
     if (!room) return;
     const map = this.state.cityMap;
@@ -2814,13 +2863,15 @@ export class CityLifeEngine {
     const workplace = active && /^(job-|workplace:)/.test(active.poi_id)
       ? resolveWorkplacePoi(map, active.job_id || active.poi_id, active.poi_name)
       : undefined;
-    const poi = map.pois.find((entry) => entry.poi_id === (workplace?.poiId ?? active?.poi_id)) ?? home;
-    const road=streets.route(blocks,map,this.dailyLifeContext(now));
+    const poi = map.pois.find((entry) => entry.poi_id === (workplace?.poiId ?? active?.poi_id))
+      ?? (active?.is_owner_outing ? {...home,poi_id:active.poi_id,name:active.poi_name,category:'other' as const,is_indoor:false} : home);
+    const road=active?.is_owner_outing?undefined:streets.route(blocks,map,this.dailyLifeContext(now));
     const currentPoi = road?{poi_id:'in_transit',name:'途中',category:'other' as const,norm_x:road.x,norm_y:road.y,is_indoor:false}:{ poi_id: poi.poi_id, name: poi.name, category: poi.category,
       norm_x: poi.norm_x, norm_y: poi.norm_y, is_indoor: poi.is_indoor };
     const blockSummary = (block: LifeBlock) => ({
       block_id: block.block_id, start_at: block.start_at, end_at: block.end_at,
       poi_name: block.poi_name, is_indoor: block.is_indoor, block_kind: block.block_kind ?? 'leisure' as const,
+      is_owner_outing:block.is_owner_outing, companions:block.companions,
     });
     const selfId = this.sharedHub.instanceId;
     const meetings: string[] = [];
@@ -2831,8 +2882,8 @@ export class CityLifeEngine {
           || other?.block_kind !== 'leisure' || typeof other.poi_name !== 'string'
           || typeof other.start_at !== 'string' || typeof other.end_at !== 'string'
           || other.start_at > clock || other.end_at <= clock) continue;
-        if (active.poi_name !== other.poi_name
-          && Math.hypot(currentPoi.norm_x - peer.currentPoi.norm_x, currentPoi.norm_y - peer.currentPoi.norm_y) > 60) continue;
+        if (active.poi_name !== other.poi_name && (active.poi_id.startsWith('outing:') || peer.currentPoi.poi_id.startsWith('outing:')
+          || Math.hypot(currentPoi.norm_x - peer.currentPoi.norm_x, currentPoi.norm_y - peer.currentPoi.norm_y) > 60)) continue;
         const key = 'shared-' + createHash('sha1').update(JSON.stringify([
           date, [selfId, peer.instanceId].sort(), active.poi_name, active.start_at,
         ])).digest('hex');
@@ -3067,34 +3118,69 @@ export class CityLifeEngine {
     return { ok: true, message: `已按你的想法调整好 ${targetDate} 的行程（第 ${updated.reject_round}/2 轮）。`, plan: updated };
   }
 
-  adjustTodayFromChat(poiName: string, newActivity: string): { ok: boolean; message: string } {
-    this.settleTodayBlocks();
-    const today = this.todayStr();
-    const plan = this.state.plansByDate[today];
-    if (!plan) return { ok: false, message: '今日剧本尚未生成，请先准备今天的生活安排。' };
-    const needle = poiName.trim();
-    const matchedPoi = needle
-      ? this.state.cityMap.pois.find((p) => p.name.includes(needle) || needle.includes(p.name))
-      : undefined;
-    const free = plan.blocks.filter((block) => !isCommitment(block));
-    const target = free.find((b) => b.status === 'planned') ?? free.find((b) => b.status === 'active' || b.status === 'modified');
-    if (!target) return { ok: false, message: '今天后面的日程已经全部结束或不可改期啦。' };
-    if (matchedPoi) {
-      target.poi_id = matchedPoi.poi_id;
-      target.poi_name = matchedPoi.name;
-      target.is_indoor = matchedPoi.is_indoor;
-    } else if (needle) {
-      target.poi_id = nextUid('custom');
-      target.poi_name = needle;
+  private outingCompanions(input:string|string[]=[]):string[] {
+    const aliases=new Map([['澜','澜'],['大肥鱼','澜'],['肥鱼','澜'],['哈基米','哈基米'],
+      ['龙娘','龙娘GPT'],['龙娘GPT','龙娘GPT'],['GPT','龙娘GPT'],['芒','芒'],['阿芒','芒']]);
+    const names=new Set<string>();
+    for (const value of Array.isArray(input)?input:[input]) {
+      if (typeof value!=='string') continue;
+      for (const token of value.split(/[,，、\s]+/u).filter(Boolean)) {
+        const peer=this.sharedPeers.find(p=>p.online && (p.instanceId===token || p.characterName===token));
+        const name=peer?.characterName||token;
+        names.add(aliases.get(name.toUpperCase())??name);
+      }
     }
-    target.activity = newActivity.trim() || `去${target.poi_name}逛一逛`;
-    target.status = 'modified';
+    return [...names];
+  }
+
+  adjustTodayFromChat(poiName:string, newActivity:string, opts:{companions?:string|string[]; now?:Date}={}): {ok:boolean; message:string} {
+    const cleanName=poiName.trim();
+    if (!cleanName) return {ok:false,message:'请告诉我准备去哪儿呀。'};
+    const now=opts.now??new Date(), stamp=this.localStamp(now), today=stamp.slice(0,10);
+    this.settleTodayBlocks(now);
+    const map=this.state.cityMap;
+    const poi=map.pois.find(p=>p.name===cleanName || p.poi_id===cleanName);
+    const plan:DailyPlan=this.state.plansByDate[today]??={date:today,summary:'和主人一起出门',weather_note:'',
+      reject_round:0,locked:false,blocks:[]};
+    const {active}=this.scheduleAt(stamp);
+    const free=plan.blocks.filter(b=>!isCommitment(b) && b.status!=='completed' && b.status!=='cancelled');
+    let target=active && !isCommitment(active)?active:free.find(b=>b.start_at<=stamp && stamp<b.end_at);
+    if (!target) {
+      const end=this.localStamp(new Date(now.getTime()+90*60000));
+      const next=free.filter(b=>b.status==='planned' && b.start_at>stamp).sort((a,b)=>a.start_at.localeCompare(b.start_at))[0];
+      // Bring a nearby free slot forward. Leave distant plans and commitments intact.
+      if (!active && next && next.start_at<end) {
+        target=next;
+        target.start_at=stamp;
+        target.end_at=end;
+      } else {
+        target={block_id:nextUid('outing'),block_kind:'leisure',start_at:stamp,end_at:end,
+          poi_id:'',poi_name:'',is_indoor:false,activity:'',mood:'开心',status:'modified',
+          transport_mode:'walk',travel_minutes:0,travel_cost:0,activity_cost:0};
+        plan.blocks.push(target);
+        plan.blocks.sort((a,b)=>a.start_at.localeCompare(b.start_at));
+      }
+    }
+    target.poi_id=poi?.poi_id??'outing:'+createHash('sha1').update(cleanName).digest('hex').slice(0,10);
+    target.poi_name=poi?.name??cleanName;
+    target.is_indoor=poi?.is_indoor??false;
+    target.activity=newActivity.trim()||`去${target.poi_name}逛一逛`;
+    target.status='modified';
+    target.is_owner_outing=target.poi_id!==map.home_poi_id;
+    target.companions=this.outingCompanions(opts.companions);
+    target.travel_minutes=target.travel_cost=target.activity_cost=0;
+    delete target.free_time;
+    delete target.free_origin;
+    delete target.scene_hint_en;
     this.invalidateBlockImage(target);
-    this.state.updates.unshift(`按约定把「${target.poi_name}」调成了：${target.activity}`);
-    this.state.updates = this.state.updates.slice(0, 12);
-    this.save();
-    this.syncSharedCity();
-    return { ok: true, message: `好呀，已经把 ${target.start_at.slice(11, 16)} 之后的安排改到【${target.poi_name}】：${target.activity}` };
+    this.state.home.lastPlace=target.poi_name;
+    if (target.is_owner_outing && this.state.home.door==='sleeping') this.state.home.door='open';
+    const together=target.companions.length?'，同行：'+target.companions.join('、'):'';
+    const note=`和主人去【${target.poi_name}】${together}，${target.activity}`;
+    this.state.updates=[note,...this.state.updates].slice(0,12);
+    this.recordMemory('owner_interaction',note,target.poi_id,today);
+    this.syncSharedCity(now);
+    return {ok:true,message:'好呀，现在就'+note+'！'};
   }
 
   upsertPoi(raw: Partial<CityPoi>, setHome = false): CityPoi {
@@ -3359,13 +3445,13 @@ export class CityLifeEngine {
     return this.state.transports;
   }
 
-  recordMemory(category: 'location' | 'relation' | 'mood', summary: string, poiId = ''): MemoryItem {
+  recordMemory(category: MemoryItem['category'], summary: string, poiId = '', date=this.todayStr()): MemoryItem {
     const item: MemoryItem = {
       id: nextUid('mem'),
       category,
       summary: summary.trim().slice(0, 140),
       poi_id: poiId,
-      date: this.todayStr(),
+      date,
     };
     this.state.memories.unshift(item);
     this.state.memories = foldRelations(this.state.memories).slice(0, 40);
@@ -4230,18 +4316,16 @@ export class CityLifeEngine {
     return this.state.digitalV5;
   }
 
-  getSleepState(now = new Date(), overrideActive?: { activity?: string; end_at?: string } | null): SleepState {
+  getSleepState(now = new Date(), overrideActive?: Partial<LifeBlock> | null): SleepState {
     const today = dateStrInTz(now, this.timezone);
     const hhmm = hhmmInTz(now, this.timezone);
     const win = this.scheduleWindowHours(today);
-    const plan = this.state.plansByDate[today];
     const clock = `${today}T${hhmm}:00`;
-    const active = overrideActive !== undefined
-      ? overrideActive
-      : (plan?.blocks.find((b) =>
-          b.status !== 'cancelled' && b.status !== 'completed'
-          && b.start_at <= clock && b.end_at > clock) ?? null);
-    return computeSleepState(now, win.wakeHour, win.sleepHour, active, hhmm);
+    const scheduled=this.scheduleAt(clock).active;
+    const active = overrideActive !== undefined ? overrideActive : scheduled;
+    const outing=this.ownerOutingAt(clock,scheduled)?scheduled:this.ownerOutingAt(clock,active)?active:null;
+    const sleep=computeSleepState(now,win.wakeHour,win.sleepHour,outing??active,hhmm);
+    return outing ? {...sleep,is_sleeping:false,phase:'awake',label:'清醒中'} : sleep;
   }
 
   async runDigitalV5(
@@ -4303,14 +4387,14 @@ export class CityLifeEngine {
     const resolvePlanForView = (p: DailyPlan | null): DailyPlan | null => (
       p ? { ...p, blocks: p.blocks.map((b) => resolveBlockForView(b)!) } : null
     );
-    const timing=streets.schedule(plan,clock);
+    const timing=this.scheduleAt(clock);
     let activeBlock=resolveBlockForView(timing.active);
     const nextBlock=resolveBlockForView(timing.next);
     const homePoi = this.state.cityMap.pois.find((p) => p.poi_id === this.state.cityMap.home_poi_id) ?? this.state.cityMap.pois[0];
     const room = this.state.sharedPublishedRoom;
     const feed = room ? [...this.roomFeed(room), ...this.sharedPeers.flatMap((peer) => peer.feed)] : [];
     const livingContext = this.dailyLifeContext();
-    const road=streets.route(plan?.blocks??[],this.state.cityMap,livingContext);
+    const road=activeBlock?.is_owner_outing?undefined:streets.route(plan?.blocks??[],this.state.cityMap,livingContext);
     if(road&&activeBlock)activeBlock={...activeBlock,activity:road.text,poi_name:'途中',poi_id:'in_transit'};
     const livingState = this.state.living ?? {};
     const nowSnap = new Date();

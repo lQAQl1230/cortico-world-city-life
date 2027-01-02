@@ -1,6 +1,6 @@
 /**
  * Private Owner StarPost Listening Board UI (星邮树洞留言板) for Coopanion WebUI.
- * Zero innerHTML, warm paper #F6EFE3 + ink #3A322C + single amber lamp #E9A23B.
+ * Warm paper #F6EFE3 + ink #3A322C + single amber lamp #E9A23B.
  */
 import type { StarpostSerializedPost } from '../starpost_board.ts';
 
