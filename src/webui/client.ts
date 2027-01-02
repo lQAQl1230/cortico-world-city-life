@@ -2452,9 +2452,15 @@ const consolePanel: WebUiPanel = {
       editingLimit=false;
       await phoneCall('mail_limit',mailLimit.valueAsNumber);
     };
+    let mailRenderedThread='',mailRenderedTail='';
     function updateMailbox(p:PhoneView|undefined,switched:boolean){
       const box=p?.pocket;
-      if(switched){memo.value=search.value=thread='';}
+      if(switched){memo.value=search.value=thread='';mailRenderedThread='';mailRenderedTail='';}
+      const prevStream=q('#cl-inbox').querySelector('.qq-stream') as HTMLElement|null;
+      const prevScroll=prevStream&&thread?{
+        top:prevStream.scrollTop,
+        nearBottom:(prevStream.scrollHeight-prevStream.scrollTop-prevStream.clientHeight)<=56,
+      }:null;
       for(const id of ['cl-inbox','cl-notes'])q('#'+id).replaceChildren();
       q('#cl-reminders').textContent=box?.unread?'虚拟 QQ · '+box.unread+' 条未读':'暂无未读私信或群聊';
       q('#cl-room-tip').textContent=p?.cinema?'放映室已建立，打开客厅电视查看。':'';
@@ -2483,7 +2489,7 @@ const consolePanel: WebUiPanel = {
       for(const id of box.peers)if(!chats.has(id))chats.set(id,[]);
       const inbox=q('#cl-inbox');
       const title=(k:string)=>k==='group'?'同城小群':box.names[k]||'同城伙伴';
-      if(!chats.has(thread))thread='';
+      if(!chats.has(thread)){thread='';mailRenderedThread='';mailRenderedTail='';}
       search.hidden=!!thread;
       const select=(key:string)=>{thread=key;updateMailbox(p,false);q('#ph-window').scrollTop=0;};
       if(thread) {
@@ -2492,7 +2498,8 @@ const consolePanel: WebUiPanel = {
         inbox.append(back);
         const stream=document.createElement('div');
         stream.className='qq-stream';inbox.append(stream);
-        for(const m of [...chats.get(thread)!].reverse()){
+        const ordered=[...chats.get(thread)!].reverse();
+        for(const m of ordered){
           const mine=m.sender===box.self;
           row('#cl-inbox .qq-stream',(mine?'我':title(m.sender))+' · '+new Date(m.at).toLocaleString(),
             m.text,!mine&&!m.read?'标为已读':'',()=>void phoneCall('pocket_read',m.id));
@@ -2505,8 +2512,17 @@ const consolePanel: WebUiPanel = {
           stream.lastElementChild!.classList.toggle('mine',mine);
         }
         if(!stream.childElementCount)stream.textContent='还没有聊天记录';
-        stream.scrollTop=stream.scrollHeight;
+        const tailKey=ordered.length+':'+(ordered[ordered.length-1]?.id??'');
+        const threadChanged=mailRenderedThread!==thread;
+        const hasNew=tailKey!==mailRenderedTail;
+        mailRenderedThread=thread;mailRenderedTail=tailKey;
+        if(threadChanged||(hasNew&&(!prevScroll||prevScroll.nearBottom))){
+          stream.scrollTop=stream.scrollHeight;
+        }else if(prevScroll){
+          stream.scrollTop=prevScroll.top;
+        }
       } else {
+        mailRenderedThread='';mailRenderedTail='';
         const keyword=search.value.trim().toLowerCase();
         for(const [key,messages] of chats) {
           const match=messages.find(m=>m.text.toLowerCase().includes(keyword));

@@ -1,9 +1,9 @@
 {
   "name": "cortico-world-city-life",
-  "version": "5.11.0",
+  "version": "5.11.1",
   "author": "QAQ",
   "type": "module",
-  "description": "城市生活 5.11.0 新增三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场，支持跨应用返回原视角，保留 2D 卡片。",
+  "description": "城市生活 5.11.1 修复虚拟 QQ 上滑阅读历史消息时被后台刷新折回底部的滚动问题；延续 5.11.0 三层 3D 合租小窝、三套主题、伙伴共处与群像小剧场。",
   "keywords": [
     "cortico-world",
     "coopanion",
